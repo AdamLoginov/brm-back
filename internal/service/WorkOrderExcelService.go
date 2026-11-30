@@ -26,13 +26,15 @@ var workExcelSheets = []workExcelSheet{
 
 type workExcelTables [4][][]string
 type workExcelState struct {
-	Book       WorkBookDetail
-	Tables     workExcelTables
-	Refs       map[string]map[string]string
-	Stock      []WarehouseRow
-	Receipts   []models.WarehouseReceipt
-	Usages     []models.WorkOrderMaterial
-	DailyHours []models.WorkOrderEmployee
+	Book           WorkBookDetail
+	Tables         workExcelTables
+	Refs           map[string]map[string]string
+	Blocks         []models.AgreementWorkBlock // новый код chat: исходные имена для листов отчёта
+	PositionBlocks map[uint]uint               // новый код chat: блок позиции в справочнике
+	Stock          []WarehouseRow
+	Receipts       []models.WarehouseReceipt
+	Usages         []models.WorkOrderMaterial
+	DailyHours     []models.WorkOrderEmployee
 }
 
 func workKey(id uint) string { return strconv.FormatUint(uint64(id), 10) }
@@ -65,13 +67,12 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 		}
 	}
 	var shops []models.AgreementWorkshop
-	var blocks []models.AgreementWorkBlock
 	var positions []models.AgreementWorkPosition
 	var units []models.MeasurementUnit
 	var employees []models.EmployeeCard
 	for _, q := range []*gorm.DB{
 		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&shops),
-		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&blocks),
+		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&s.Blocks),
 		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&positions),
 		tx.Order("id").Find(&units),
 		tx.Select("id", "name", "surname", "middle_name").Order("id").Find(&employees), // новый код chat: весь список работающих и уволенных, без удалённых карточек
@@ -92,13 +93,13 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 	for _, r := range shops {
 		add("shops", r.ID, r.Name)
 	}
-	for _, r := range blocks {
+	for _, r := range s.Blocks {
 		add("blocks", r.ID, r.Name+" / "+s.Refs["shops"][workKey(r.WorkshopID)])
 	}
-	positionBlocks := map[uint]uint{}
+	s.PositionBlocks = make(map[uint]uint, len(positions))
 	for _, r := range positions {
 		add("positions", r.ID, "№ "+r.Number+" "+r.Name+" / "+s.Refs["blocks"][workKey(r.BlockID)])
-		positionBlocks[r.ID] = r.BlockID
+		s.PositionBlocks[r.ID] = r.BlockID
 	}
 	for _, r := range units {
 		add("units", r.ID, r.Name)
@@ -142,7 +143,7 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 			}
 			blockID := t.BlockID
 			if blockID == 0 {
-				blockID = positionBlocks[t.PositionID]
+				blockID = s.PositionBlocks[t.PositionID]
 			}
 			if blockID != 0 {
 				block = workKey(blockID)

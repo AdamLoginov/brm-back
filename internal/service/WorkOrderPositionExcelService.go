@@ -1,4 +1,4 @@
-// --------- новый код chat: месячная сводка работ по позициям в одной таблице Excel
+// --------- новый код chat: сводка работ по позициям на отдельных листах блоков
 package service
 
 import (
@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -21,6 +23,41 @@ type positionExcelGroup struct {
 
 // новый код chat: границы периодов включаются в отчёт
 type PositionExcelPeriod struct{ From, To string }
+
+// новый код chat: имя вкладки Excel должно быть допустимым и уникальным внутри книги.
+func positionExcelSheetName(name string, used map[string]bool) string {
+	base := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`:\/?*[]`, r) {
+			return '-'
+		}
+		return r
+	}, name)
+	base = strings.Trim(base, " '")
+	if base == "" {
+		base = "Блок"
+	}
+	for n := 1; ; n++ {
+		suffix := ""
+		if n > 1 {
+			suffix = fmt.Sprintf(" (%d)", n)
+		}
+		title := base
+		remaining := excelize.MaxSheetNameLength - len(suffix)
+		for i, r := range base {
+			remaining -= utf16.RuneLen(r)
+			if remaining < 0 {
+				title = base[:i]
+				break
+			}
+		}
+		title = strings.TrimRight(title, " '") + suffix
+		key := strings.ToLower(title)
+		if !used[key] {
+			used[key] = true
+			return title
+		}
+	}
+}
 
 func positionPeriodLabels(periods []PositionExcelPeriod, book WorkBookDetail) ([]string, error) {
 	// новый код chat: диапазон для последней колонки каждой строки работы
@@ -83,7 +120,9 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 	}
 	// новый код chat: у одной работы остаются отдельные значения для каждого периода
 	type positionWorks map[string][]*positionExcelGroup
-	sections := map[string]positionWorks{}
+	type blockPositions map[string]positionWorks
+	byBlock := map[uint]blockPositions{}    // новый код chat: группируем по ID, даже если названия блоков совпадают
+	byWorkshop := map[uint]blockPositions{} // новый код chat: работы без блока отдельно для каждого цеха смены
 	for _, shift := range state.Book.Shifts {
 		period, inRange := dayPeriod[shift.DayID]
 		if len(periods) > 0 && !inRange {
@@ -94,6 +133,19 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 				continue
 			}
 			position := workKey(task.PositionID)
+			blockID := task.BlockID
+			if blockID == 0 {
+				blockID = state.PositionBlocks[task.PositionID]
+			}
+			buckets, id := byBlock, blockID
+			if blockID == 0 {
+				buckets, id = byWorkshop, shift.WorkshopID
+			}
+			sections := buckets[id]
+			if sections == nil {
+				sections = blockPositions{}
+				buckets[id] = sections
+			}
 			if sections[position] == nil {
 				sections[position] = positionWorks{}
 			}
@@ -138,14 +190,12 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		return strings.Join(lines, "\n")
 	}
 	f := excelize.NewFile()
-	const sheet = "Работы по позициям"
 	var writeErr error
 	check := func(err error) {
 		if writeErr == nil {
 			writeErr = err
 		}
 	}
-	check(f.SetSheetName("Sheet1", sheet))
 	style := func(value *excelize.Style) int { id, err := f.NewStyle(value); check(err); return id }
 	// новый код chat: чёрный текст, белый фон и тонкие границы всех ячеек.
 	borders := []excelize.Border{{Type: "left", Color: "000000", Style: 1}, {Type: "right", Color: "000000", Style: 1}, {Type: "top", Color: "000000", Style: 1}, {Type: "bottom", Color: "000000", Style: 1}}
@@ -163,96 +213,167 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 	sectionStyle := header
 	format := "#,##0.00#" // новый код chat: прежние два знака и третий при необходимости
 	number := style(&excelize.Style{Border: borders, CustomNumFmt: &format, Font: &excelize.Font{Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{Vertical: "top"}})
-	write := func(row int, values []interface{}) { check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values)) }
-	merge := func(row int, text string, format int) {
-		write(row, []interface{}{text})
-		check(f.MergeCell(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row)))
-		check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), format))
-	}
-	// новый код chat: таблица начинается сразу с названий колонок.
-	write(1, []interface{}{"№", "Наименование работы", "Ед.", "Объём", "Чел.-ч", "Материалы", "Период"}) // новый код chat
-	check(f.SetCellStyle(sheet, "A1", "G1", header))
-	keys := []string{}
-	for key := range sections {
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool { return label("positions", keys[i]) < label("positions", keys[j]) })
-	row := 2
-	// новый код chat: позиция, блок, цех — без внутренних ID справочников.
-	refIDs := regexp.MustCompile(`\d+ \| `)
-	for _, position := range keys {
-		title := "Позиция " + refIDs.ReplaceAllString(label("positions", position), "")
-		if position == "0" {
-			title = "Без позиции"
+	// новый код chat: у каждого блока своя шапка, настройки листа и список позиций.
+	writeBlock := func(sheet string, sections blockPositions) {
+		write := func(row int, values []interface{}) { check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values)) }
+		merge := func(row int, text string, format int) {
+			write(row, []interface{}{text})
+			check(f.MergeCell(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row)))
+			check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), format))
 		}
-		merge(row, title, sectionStyle)
-		check(f.SetRowHeight(sheet, row, 36))
-		row++
-		firstWorkRow := row
-		works := sections[position]
-		names := make([]string, 0, len(works))
-		for key := range works {
-			names = append(names, key)
+		// новый код chat: таблица начинается сразу с названий колонок.
+		write(1, []interface{}{"№", "Наименование работы", "Ед.", "Объём", "Чел.-ч", "Материалы", "Период"}) // новый код chat
+		check(f.SetCellStyle(sheet, "A1", "G1", header))
+		keys := []string{}
+		for key := range sections {
+			keys = append(keys, key)
 		}
-		sort.Strings(names)
-		for _, key := range names {
-			for period, group := range works[key] {
-				if group == nil {
-					continue
-				}
-				text := materialText(group.materials)
-				// новый код chat: отсутствующие значения — пустые ячейки Excel
-				values := []interface{}{row - firstWorkRow + 1, group.name, nil, nil, nil, text, periodLabels[period]}
-				if group.unit != "0" {
-					values[2] = label("units", group.unit)
-				}
-				if group.quantity != 0 {
-					values[3] = float64(group.quantity) / 1000
-				}
-				if group.hasHours {
-					values[4] = float64(group.hours) / 100
-				}
-				write(row, values)
-				check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), base))
-				check(f.SetCellStyle(sheet, fmt.Sprintf("D%d", row), fmt.Sprintf("E%d", row), number))
-				for i, col := range []string{"C", "D", "E"} {
-					if values[2+i] == nil {
-						cell := fmt.Sprintf("%s%d", col, row)
-						check(f.SetCellStyle(sheet, cell, cell, missing))
+		sort.Slice(keys, func(i, j int) bool { return label("positions", keys[i]) < label("positions", keys[j]) })
+		row := 2
+		// новый код chat: позиция, блок, цех — без внутренних ID справочников.
+		refIDs := regexp.MustCompile(`\d+ \| `)
+		for _, position := range keys {
+			title := "Позиция " + refIDs.ReplaceAllString(label("positions", position), "")
+			if position == "0" {
+				title = "Без позиции"
+			}
+			merge(row, title, sectionStyle)
+			check(f.SetRowHeight(sheet, row, 36))
+			row++
+			firstWorkRow := row
+			works := sections[position]
+			names := make([]string, 0, len(works))
+			for key := range works {
+				names = append(names, key)
+			}
+			sort.Strings(names)
+			for _, key := range names {
+				for period, group := range works[key] {
+					if group == nil {
+						continue
 					}
+					text := materialText(group.materials)
+					// новый код chat: отсутствующие значения — пустые ячейки Excel
+					values := []interface{}{row - firstWorkRow + 1, group.name, nil, nil, nil, text, periodLabels[period]}
+					if group.unit != "0" {
+						values[2] = label("units", group.unit)
+					}
+					if group.quantity != 0 {
+						values[3] = float64(group.quantity) / 1000
+					}
+					if group.hasHours {
+						values[4] = float64(group.hours) / 100
+					}
+					write(row, values)
+					check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), base))
+					check(f.SetCellStyle(sheet, fmt.Sprintf("D%d", row), fmt.Sprintf("E%d", row), number))
+					for i, col := range []string{"C", "D", "E"} {
+						if values[2+i] == nil {
+							cell := fmt.Sprintf("%s%d", col, row)
+							check(f.SetCellStyle(sheet, cell, cell, missing))
+						}
+					}
+					if period == 1 {
+						cell := fmt.Sprintf("G%d", row)
+						check(f.SetCellStyle(sheet, cell, cell, secondPeriod))
+					}
+					lines := len([]rune(group.name))/48 + 1
+					materialLines := 0
+					for _, line := range strings.Split(text, "\n") {
+						materialLines += len([]rune(line))/55 + 1
+					}
+					if materialLines > lines {
+						lines = materialLines
+					}
+					height := float64(lines*16 + 10)
+					if height > 409 {
+						height = 409
+					}
+					check(f.SetRowHeight(sheet, row, height))
+					row++
 				}
-				if period == 1 {
-					cell := fmt.Sprintf("G%d", row)
-					check(f.SetCellStyle(sheet, cell, cell, secondPeriod))
-				}
-				lines := len([]rune(group.name))/48 + 1
-				materialLines := 0
-				for _, line := range strings.Split(text, "\n") {
-					materialLines += len([]rune(line))/55 + 1
-				}
-				if materialLines > lines {
-					lines = materialLines
-				}
-				height := float64(lines*16 + 10)
-				if height > 409 {
-					height = 409
-				}
-				check(f.SetRowHeight(sheet, row, height))
-				row++
 			}
 		}
+		if len(keys) == 0 {
+			merge(2, "Нет работ для выгрузки.", base)
+		}
+		for _, col := range []struct {
+			name  string
+			width float64
+		}{{"A", 6}, {"B", 52}, {"C", 10}, {"D", 14}, {"E", 14}, {"F", 65}, {"G", 28}} {
+			check(f.SetColWidth(sheet, col.name, col.name, col.width))
+		}
+		check(f.SetRowHeight(sheet, 1, 30))
+		check(f.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"}))
 	}
-	if len(keys) == 0 {
-		merge(2, "Нет работ для выгрузки.", base)
+
+	// новый код chat: при совпадении названий различаем блоки по цеху.
+	blockNames := map[uint]string{}
+	shops := map[uint]string{}
+	nameCount := map[string]int{}
+	for _, block := range state.Blocks {
+		if _, present := byBlock[block.ID]; present {
+			blockNames[block.ID] = block.Name
+			shops[block.ID] = label("shops", workKey(block.WorkshopID))
+			nameCount[strings.ToLower(block.Name)]++
+		}
 	}
-	for _, col := range []struct {
-		name  string
-		width float64
-	}{{"A", 6}, {"B", 52}, {"C", 10}, {"D", 14}, {"E", 14}, {"F", 65}, {"G", 28}} {
-		check(f.SetColWidth(sheet, col.name, col.name, col.width))
+	// --------- новый код chat: листы цехов следуют за блоками и получают названия из справочника
+	type reportSheet struct {
+		id        uint
+		name      string
+		positions blockPositions
 	}
-	check(f.SetRowHeight(sheet, 1, 30))
-	check(f.SetPanes(sheet, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"}))
+	workshopSheets := make([]reportSheet, 0, len(byWorkshop))
+	for id, positions := range byWorkshop {
+		name := label("shops", workKey(id))
+		if id == 0 {
+			name = "Цех не указан"
+		} else if state.Refs["shops"][workKey(id)] == "" {
+			name = fmt.Sprintf("Цех № %d", id)
+		}
+		workshopSheets = append(workshopSheets, reportSheet{id, name, positions})
+	}
+	blockSheets := make([]reportSheet, 0, len(byBlock))
+	for id, positions := range byBlock {
+		name := blockNames[id]
+		if name == "" {
+			name = fmt.Sprintf("Блок № %d", id)
+		} else if nameCount[strings.ToLower(name)] > 1 {
+			name += " · " + shops[id]
+		}
+		blockSheets = append(blockSheets, reportSheet{id, name, positions})
+	}
+	usedNames := map[string]bool{"history": true}
+	// Зарезервируем имена цехов первыми на случай одноимённого блока.
+	for _, group := range [][]reportSheet{workshopSheets, blockSheets} {
+		sort.Slice(group, func(i, j int) bool {
+			if group[i].name == group[j].name {
+				return group[i].id < group[j].id
+			}
+			return group[i].name < group[j].name
+		})
+		for i := range group {
+			group[i].name = positionExcelSheetName(group[i].name, usedNames)
+		}
+	}
+	sheets := append(blockSheets, workshopSheets...)
+	if len(sheets) == 0 {
+		sheets = []reportSheet{{name: "Работы по позициям"}}
+	}
+	for i, sheet := range sheets {
+		if i == 0 {
+			check(f.SetSheetName("Sheet1", sheet.name))
+		} else {
+			_, err := f.NewSheet(sheet.name)
+			check(err)
+		}
+		if writeErr != nil {
+			break
+		}
+		writeBlock(sheet.name, sheet.positions)
+	}
+	// --------- конец нового кода chat
 	if writeErr != nil {
 		f.Close()
 		return nil, writeErr

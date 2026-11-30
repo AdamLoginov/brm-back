@@ -57,7 +57,7 @@ func TestWorkJournalDismissedEmployeeAndThousandths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, err := export.GetRows("Работы по позициям")
+		rows, err := export.GetRows("Блок") // новый код chat: объём сохраняется на листе блока
 		export.Close()
 		if err != nil {
 			t.Fatal(err)

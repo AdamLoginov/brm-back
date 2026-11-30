@@ -3,9 +3,12 @@ package service
 
 import (
 	"bytes"
-	"github.com/xuri/excelize/v2"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/xuri/excelize/v2"
+	"project/internal/models"
 )
 
 // новый код chat: учтённые строки исключаются из обеих выгрузок до расчёта итогов.
@@ -37,7 +40,11 @@ func TestWorkPositionExcelAccounted(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer file.Close()
-		rows, err := file.GetRows("Работы по позициям")
+		// новый код chat: блок без выгружаемых работ не получает лист.
+		if sheets := file.GetSheetList(); len(sheets) != 1 || sheets[0] != "Блок" {
+			t.Fatal("unexpected sheets for accounted works", sheets)
+		}
+		rows, err := file.GetRows("Блок")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,6 +82,7 @@ func TestWorkPositionExcel(t *testing.T) {
 	otherUnit.Materials = nil
 	noPosition := otherUnit
 	noPosition.PositionID = 0
+	noPosition.BlockID = f.position.BlockID // новый код chat: раздел «Без позиции» внутри своего блока
 	noPosition.Name = "Без привязки"
 	zeroHours := noPosition
 	zeroHours.Name = "Нулевые часы"
@@ -97,7 +105,7 @@ func TestWorkPositionExcel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer opened.Close()
-	rows, err := opened.GetRows("Работы по позициям")
+	rows, err := opened.GetRows("Блок")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,14 +130,14 @@ func TestWorkPositionExcel(t *testing.T) {
 		if len(row) != 7 || row[6] != "01.02.2028 — 29.02.2028" {
 			t.Fatal("wrong month on exported work", row)
 		}
-		checkPositionExcelFill(t, opened, 7, index+1, "")
+		checkPositionExcelFill(t, opened, "Блок", 7, index+1, "")
 		if row[1] == "Без привязки" {
 			foundEmpty = true
 			for column := 3; column <= 5; column++ {
 				if row[column-1] != "" {
 					t.Fatalf("expected empty value in column %d: %v", column, row)
 				}
-				checkPositionExcelFill(t, opened, column, index+1, "E1F2FF")
+				checkPositionExcelFill(t, opened, "Блок", column, index+1, "E1F2FF")
 			}
 		}
 		if row[1] == "Нулевые часы" {
@@ -137,7 +145,7 @@ func TestWorkPositionExcel(t *testing.T) {
 			if row[4] != "0.00" {
 				t.Fatal("explicit zero hours must remain numeric", row)
 			}
-			checkPositionExcelFill(t, opened, 5, index+1, "")
+			checkPositionExcelFill(t, opened, "Блок", 5, index+1, "")
 		}
 		if row[1] != "Монтаж" || row[2] != "м" {
 			continue
@@ -148,7 +156,7 @@ func TestWorkPositionExcel(t *testing.T) {
 		}
 		for _, column := range []int{4, 5} {
 			cell, _ := excelize.CoordinatesToCellName(column, index+1)
-			styleID, err := opened.GetCellStyle("Работы по позициям", cell)
+			styleID, err := opened.GetCellStyle("Блок", cell)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,7 +196,7 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	rows, err := file.GetRows("Работы по позициям")
+	rows, err := file.GetRows("Блок")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,9 +213,9 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 			t.Errorf("unexpected work or material totals in period %d: %v", i+1, row)
 		}
 		for column := 1; column <= 6; column++ {
-			checkPositionExcelFill(t, file, column, 3+i, "")
+			checkPositionExcelFill(t, file, "Блок", column, 3+i, "")
 		}
-		checkPositionExcelFill(t, file, 7, 3+i, want.fill)
+		checkPositionExcelFill(t, file, "Блок", 7, 3+i, want.fill)
 	}
 	for _, invalid := range []PositionExcelPeriod{
 		{"2028-02-02", "2028-02-03"}, {"2028-02-04", "2028-02-03"},
@@ -219,14 +227,142 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 	}
 }
 
+// новый код chat: раздельные листы по ID блока, включая одноимённые блоки разных цехов.
+func TestWorkPositionExcelBlockSheets(t *testing.T) {
+	f := newWorkFixture(t)
+	empty, err := BuildWorkOrderPositionExcel(f.db, f.a.ID, f.book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer empty.Close()
+	if sheets := empty.GetSheetList(); len(sheets) != 1 || sheets[0] != "Работы по позициям" {
+		t.Fatal("unexpected empty workbook", sheets)
+	}
+	title := "Цех/[подготовка]: " + strings.Repeat("монтаж ", 6)
+	workshopQuantity := []string{"2", "5"}
+	secondQuantity := []string{"3", "8"}
+	book, err := LoadWorkBook(f.db, f.a.ID, f.book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, shop := range []models.AgreementWorkshop{f.shop, f.other} {
+		block := models.AgreementWorkBlock{AgreementID: f.a.ID, WorkshopID: shop.ID, Name: title, NameKey: strings.ToLower(title)}
+		if err := f.db.Create(&block).Error; err != nil {
+			t.Fatal(err)
+		}
+		in := f.input()
+		in.WorkshopID = shop.ID
+		in.Tasks = []WorkTaskInput{{BlockID: block.ID, Name: shop.Name}}
+		// новый код chat: одну и ту же работу без блока каждый цех выгружает отдельно.
+		in.Tasks = append(in.Tasks, WorkTaskInput{Name: "Без привязки", Quantity: workshopQuantity[i]})
+		if i == 0 {
+			in.Tasks = append(in.Tasks, WorkTaskInput{PositionID: f.position.ID, Name: "Монтаж позиции"})
+		} else {
+			sameNameAsWorkshop := models.AgreementWorkBlock{AgreementID: f.a.ID, WorkshopID: shop.ID, Name: f.shop.Name, NameKey: strings.ToLower(f.shop.Name)}
+			if err := f.db.Create(&sameNameAsWorkshop).Error; err != nil {
+				t.Fatal(err)
+			}
+			in.Tasks = append(in.Tasks, WorkTaskInput{BlockID: sameNameAsWorkshop.ID, Name: "Монтаж в одноимённом блоке"})
+		}
+		if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+			t.Fatal(err)
+		}
+		// новый код chat: повторяем работу каждого цеха во второй половине месяца.
+		in.DayID = book.Days[15].ID
+		in.Tasks = []WorkTaskInput{{Name: "Без привязки", Quantity: secondQuantity[i]}}
+		if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Старые записи могут хранить только позицию, из которой определяется блок.
+	if err := f.db.Model(&models.WorkOrderTask{}).Where("position_id = ?", f.position.ID).Update("block_id", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	// новый код chat: проверяем сохранённый XLSX из обоих режимов выгрузки.
+	for _, tc := range []struct {
+		name       string
+		periods    []PositionExcelPeriod
+		dates      []string
+		quantities map[string][]string
+	}{
+		{"month", nil, []string{"01.02.2028 — 29.02.2028"}, map[string][]string{f.shop.Name: {"5.00"}, f.other.Name: {"13.00"}}},
+		{"two periods", []PositionExcelPeriod{{"2028-02-01", "2028-02-15"}, {"2028-02-16", "2028-02-29"}},
+			[]string{"01.02.2028 — 15.02.2028", "16.02.2028 — 29.02.2028"}, map[string][]string{f.shop.Name: {"2.00", "3.00"}, f.other.Name: {"5.00", "8.00"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file, err := BuildWorkOrderPositionExcel(f.db, f.a.ID, f.book.ID, tc.periods...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			data, err := file.WriteToBuffer()
+			if err != nil {
+				t.Fatal(err)
+			}
+			opened, err := excelize.OpenReader(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer opened.Close()
+			if sheets := opened.GetSheetList(); len(sheets) != 6 {
+				t.Fatal("expected four block sheets and two workshop sheets", sheets)
+			}
+			byWork := make(map[string]string)
+			for _, sheet := range opened.GetSheetList() {
+				if sheet == "" || utf8.RuneCountInString(sheet) > 31 || strings.ContainsAny(sheet, "[]:*?/\\") {
+					t.Fatal("invalid Excel sheet title", sheet)
+				}
+				rows, err := opened.GetRows(sheet)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(rows) < 3 || strings.Join(rows[0], "|") != "№|Наименование работы|Ед.|Объём|Чел.-ч|Материалы|Период" || len(rows[1]) != 1 || len(rows[2]) != 7 {
+					t.Fatal("wrong headers or first work", sheet, rows)
+				}
+				if rows[2][1] != "Монтаж позиции" && rows[1][0] != "Без позиции" {
+					t.Fatal("wrong heading for work without a position", sheet, rows[1])
+				}
+				if quantities, isWorkshop := tc.quantities[sheet]; isWorkshop {
+					if len(rows) != len(quantities)+2 {
+						t.Fatal("wrong number of unassigned works", sheet, rows)
+					}
+					for i, quantity := range quantities {
+						row := rows[2+i]
+						if len(row) != 7 || row[1] != "Без привязки" || row[3] != quantity || row[6] != tc.dates[i] {
+							t.Fatalf("%s: wrong work, volume or period in row %d: %v", sheet, 3+i, row)
+						}
+					}
+					continue
+				}
+				if len(rows) != 3 {
+					t.Fatal("extra work on a block sheet", sheet, rows)
+				}
+				byWork[rows[2][1]] = sheet
+			}
+			for workshop := range tc.quantities {
+				if index, err := opened.GetSheetIndex(workshop); err != nil || index < 0 {
+					t.Fatal("missing sheet named after the shift workshop", workshop, err)
+				}
+			}
+			if byWork["Монтаж позиции"] != "Блок" ||
+				byWork[f.shop.Name] == "" || byWork[f.other.Name] == "" || strings.EqualFold(byWork[f.shop.Name], byWork[f.other.Name]) {
+				t.Fatal("works assigned to wrong block sheets", byWork)
+			}
+			if sheet := byWork["Монтаж в одноимённом блоке"]; !strings.HasPrefix(sheet, f.shop.Name) || strings.EqualFold(sheet, f.shop.Name) {
+				t.Fatal("block colliding with workshop title must have a suffix", sheet)
+			}
+		})
+	}
+}
+
 // новый код chat: проверяем заливку конкретной ячейки полученной книги.
-func checkPositionExcelFill(t *testing.T, file *excelize.File, column, row int, want string) {
+func checkPositionExcelFill(t *testing.T, file *excelize.File, sheet string, column, row int, want string) {
 	t.Helper()
 	cell, err := excelize.CoordinatesToCellName(column, row)
 	if err != nil {
 		t.Fatal(err)
 	}
-	styleID, err := file.GetCellStyle("Работы по позициям", cell)
+	styleID, err := file.GetCellStyle(sheet, cell)
 	if err != nil {
 		t.Fatal(err)
 	}
