@@ -71,29 +71,12 @@ func TestAllWorkPositionStatements(t *testing.T) {
 		if i == 1 && (name != "Вторая работа" || hours != "1,25 чел. час") {
 			t.Fatal(name, hours)
 		}
-		signature, _ := file.GetCellValue(sheet, "F26")
-		if signature != "Р.А. Петров " {
-			t.Fatal("signature missing", signature)
-		}
+		checkStatementTableEnd(t, file, 1) // новый код chat: каждая ведомость архива обрезается отдельно
 		rows, _ := file.GetRows(sheet)
 		for _, row := range rows {
 			if strings.Contains(strings.Join(row, " "), "Не выгружать") {
 				t.Fatal("accounted included")
 			}
-		}
-		merges, _ := file.GetMergeCells(sheet)
-		if len(merges) != 5 {
-			t.Fatal("lost template merges", merges)
-		}
-		area, titles := false, false
-		for _, defined := range file.GetDefinedName() {
-			if defined.Scope == sheet {
-				area = area || defined.Name == "_xlnm.Print_Area"
-				titles = titles || defined.Name == "_xlnm.Print_Titles"
-			}
-		}
-		if !area || !titles {
-			t.Fatal("missing print settings", sheet, file.GetDefinedName())
 		}
 	}
 }
@@ -122,6 +105,7 @@ func TestWorkBlockStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
+	checkStatementTableEnd(t, file, 1) // новый код chat
 	sheet := file.GetSheetName(0)
 	title, _ := file.GetCellValue(sheet, "A10")
 	if strings.Contains(title, "Поз.") || strings.Contains(title, "Объект") || !strings.HasSuffix(title, "Блок.") {
@@ -195,9 +179,7 @@ func TestWorkPositionStatement(t *testing.T) {
 			t.Fatal("materials exported")
 		}
 	}
-	if value("F28") != "Р.А. Петров " || value("F31") != "М.Г. Смирнов" {
-		t.Fatal("signatures moved incorrectly", value("F28"), value("F31"))
-	}
+	checkStatementTableEnd(t, check, 11) // новый код chat: таблица длиннее исходного шаблона
 	rows, _ := check.GetRows(sheet)
 	for _, row := range rows {
 		if strings.Contains(strings.Join(row, " "), "Учтённая работа") {
@@ -209,5 +191,103 @@ func TestWorkPositionStatement(t *testing.T) {
 	}
 	if _, err := BuildWorkOrderPositionStatement(f.db, f.a.ID, f.book.ID, 0); err == nil {
 		t.Fatal("virtual position")
+	}
+}
+
+// новый код chat: окончание таблицы определяется числом выгруженных работ.
+func TestWorkPositionStatementTemplateRowCount(t *testing.T) {
+	for _, count := range []int{0, 2, 9} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			f := newWorkFixture(t)
+			if count > 0 {
+				in := f.input()
+				task := in.Tasks[0]
+				task.Materials = nil
+				in.Tasks = nil
+				for i := 0; i < count; i++ {
+					task.Name = fmt.Sprintf("Работа %d", i+1)
+					in.Tasks = append(in.Tasks, task)
+				}
+				if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file, err := BuildWorkOrderPositionStatement(f.db, f.a.ID, f.book.ID, f.position.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			checkStatementTableEnd(t, file, count)
+		})
+	}
+}
+
+// новый код chat: проверяем видимые границы, подписи, объединения и параметры печати.
+func checkStatementTableEnd(t *testing.T, file *excelize.File, count int) {
+	t.Helper()
+	sheet := file.GetSheetName(0)
+	lastRow := 13 + count
+	for _, col := range []string{"A", "B", "C", "D", "E", "F"} {
+		for _, row := range []int{lastRow, lastRow + 1} {
+			cell := fmt.Sprintf("%s%d", col, row)
+			id, err := file.GetCellStyle(sheet, cell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			style, err := file.GetStyle(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bottom := false
+			for _, border := range style.Border {
+				if border.Style == 0 {
+					continue
+				}
+				if row > lastRow {
+					t.Fatalf("unexpected table border in %s", cell)
+				}
+				bottom = bottom || border.Type == "bottom"
+			}
+			if row == lastRow && !bottom {
+				t.Fatalf("missing bottom border in %s", cell)
+			}
+		}
+	}
+	delta := count - 9
+	for row, want := range map[int]string{26: "Р.А. Петров ", 29: "М.Г. Смирнов"} {
+		cell := fmt.Sprintf("F%d", row+delta)
+		if got, err := file.GetCellValue(sheet, cell); err != nil || got != want {
+			t.Fatalf("signature %s: got %q, want %q (%v)", cell, got, want, err)
+		}
+	}
+	merges, err := file.GetMergeCells(sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantMerges := map[string]bool{"A1:F1": true, "A9:F9": true, "A10:F10": true}
+	for _, row := range []int{26 + delta, 31 + delta} {
+		wantMerges[fmt.Sprintf("B%d:D%d", row, row)] = true
+	}
+	for _, merge := range merges {
+		key := merge.GetStartAxis() + ":" + merge.GetEndAxis()
+		if !wantMerges[key] {
+			t.Fatalf("unexpected merge %q", key)
+		}
+		delete(wantMerges, key)
+	}
+	if len(wantMerges) > 0 {
+		t.Fatal("missing merges", wantMerges)
+	}
+	wantArea := fmt.Sprintf("'%s'!$A$1:$G$%d", sheet, 34+delta)
+	wantTitles := fmt.Sprintf("'%s'!$13:$13", sheet)
+	area, titles := false, false
+	for _, name := range file.GetDefinedName() {
+		if name.Scope == sheet {
+			area = area || name.Name == "_xlnm.Print_Area" && name.RefersTo == wantArea
+			titles = titles || name.Name == "_xlnm.Print_Titles" && name.RefersTo == wantTitles
+		}
+	}
+	if !area || !titles {
+		t.Fatal("incorrect print settings", file.GetDefinedName())
 	}
 }

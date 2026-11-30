@@ -113,20 +113,21 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 			writeErr = err
 		}
 	}
-	// Шаблон содержит девять строк-примеров. Дополнительные строки сдвигают подписи вниз.
-	extra := len(keys) - 9
-	if extra < 0 {
-		extra = 0
-	}
-	for i := 0; i < extra; i++ {
-		check(f.DuplicateRowTo(sheet, 22, 23))
-	}
-	for row := 14; row <= 22+extra; row++ {
-		for col := 1; col <= 6; col++ {
-			cell, _ := excelize.CoordinatesToCellName(col, row)
-			check(f.SetCellStr(sheet, cell, ""))
+	// --------- новый код chat: оставляем по одной строке с границами на каждую работу.
+	const firstWorkRow, lastTemplateWorkRow = 14, 22
+	lastWorkRow := firstWorkRow + len(keys) - 1
+	rowDelta := lastWorkRow - lastTemplateWorkRow
+	for row := lastTemplateWorkRow; row > lastWorkRow; row-- {
+		if err := f.RemoveRow(sheet, row); err != nil {
+			return err
 		}
 	}
+	for row := lastTemplateWorkRow; row < lastWorkRow; row++ {
+		if err := f.DuplicateRow(sheet, row); err != nil {
+			return err
+		}
+	}
+	// --------- конец нового кода chat
 	lastDay := time.Date(book.Year, time.Month(book.Month)+1, 0, 0, 0, 0, 0, time.UTC)
 	check(f.SetCellStr(sheet, "A9", "ВЕДОМОСТЬ ОБЪЕМОВ РАБОТ от "+lastDay.Format("02.01.2006")+"г."))
 	// Убираем повторяющиеся префиксы из названий справочников: «Цех 1» -> «Цех № 1».
@@ -152,7 +153,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	}
 	check(f.SetRowHeight(sheet, 10, height))
 	for index, key := range keys {
-		row := 14 + index
+		row := firstWorkRow + index // новый код chat
 		item := groups[key]
 		unit := unitNames[item.unit]
 		if unit == "" {
@@ -176,13 +177,13 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		}
 		check(f.SetRowHeight(sheet, row, h))
 	}
-	// Область печати включает все работы и неизменённый блок подписей.
+	// новый код chat: область печати заканчивается после сдвинутого блока подписей.
 	for _, name := range f.GetDefinedName() {
 		if name.Name == "_xlnm.Print_Area" && name.Scope == sheet {
 			check(f.DeleteDefinedName(&name))
 		}
 	}
-	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$G$%d", strings.ReplaceAll(sheet, "'", "''"), 34+extra)}))
+	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$G$%d", strings.ReplaceAll(sheet, "'", "''"), 34+rowDelta)}))
 	return writeErr
 }
 
