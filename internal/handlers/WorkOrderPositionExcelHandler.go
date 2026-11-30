@@ -57,6 +57,29 @@ func WorkOrderPositionExcelHandler(w http.ResponseWriter, r *http.Request) {
 		workError(w, err)
 		return
 	}
+	sendWorkOrderExcel(w, f, "work-order-positions.xlsx")
+}
+
+// новый код chat: выгрузка табеля конкретной книги договора
+func WorkOrderTimesheetExcelHandler(w http.ResponseWriter, r *http.Request) {
+	agreementID := workAgreement(w, r)
+	if agreementID == 0 {
+		return
+	}
+	bookID := workID(r, "bookId")
+	if bookID == 0 {
+		http.Error(w, "Не указана книга", http.StatusBadRequest)
+		return
+	}
+	f, err := service.BuildWorkOrderTimesheetExcel(database.DB.WithContext(r.Context()), agreementID, bookID)
+	if err != nil {
+		workError(w, err)
+		return
+	}
+	sendWorkOrderExcel(w, f, "work-order-timesheet.xlsx")
+}
+
+func sendWorkOrderExcel(w http.ResponseWriter, f *excelize.File, filename string) {
 	defer f.Close()
 	buffer, err := f.WriteToBuffer()
 	if err != nil {
@@ -64,7 +87,7 @@ func WorkOrderPositionExcelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="work-order-positions.xlsx"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(buffer.Bytes())
 }
