@@ -131,6 +131,8 @@ func TestWorkShiftLifecycle(t *testing.T) {
 		t.Fatal("duplicate month")
 	}
 	in := f.input()
+	// новый код chat: отмеченные часы сохраняются в смене и не участвуют в сравнении с часами сотрудников.
+	in.Tasks = append(in.Tasks, WorkTaskInput{Name: "Дополнительная работа", Hours: "4", Accounted: true})
 	shift, warning, err := SaveWorkShift(f.db, f.a.ID, 0, in)
 	if err != nil || warning != "" {
 		t.Fatal(err, warning)
@@ -161,7 +163,7 @@ func TestWorkShiftLifecycle(t *testing.T) {
 	}
 	in.Tasks[0].Materials = nil
 	shift, warning, err = SaveWorkShift(f.db, f.a.ID, shift.ID, in)
-	if err != nil || warning == "" {
+	if err != nil || warning != "По работам распределены не все часы сотрудников" {
 		t.Fatal("under hours warning", err)
 	}
 	balance, _ = WarehouseBalance(f.db, f.material.ID)

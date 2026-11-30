@@ -17,7 +17,18 @@ func TestAllWorkPositionStatements(t *testing.T) {
 	if _, err := BuildAllWorkOrderPositionStatements(f.db, f.a.ID, f.book.ID); err == nil {
 		t.Fatal("empty export accepted")
 	}
-	b := models.AgreementWorkBlock{AgreementID: f.a.ID, WorkshopID: f.shop.ID, Name: "Блок 2", NameKey: "блок 2"}
+	// новый код chat: одинаковые номера позиций в разных цехах получают разные подписи.
+	settings := []models.WorkshopStatementSigners{
+		{Approver: models.StatementSigner{Position: "Руководитель первого цеха", Name: "И. И. Иванов"}, Signers: []models.StatementSigner{{Position: "Механик первого цеха", Name: "А. А. Андреев"}}},
+		{Approver: models.StatementSigner{Position: "Руководитель второго цеха", Name: "С. С. Сергеев"}, Signers: []models.StatementSigner{{Position: "Мастер второго цеха", Name: "П. П. Павлов"}, {Position: "Механик второго цеха", Name: "Ю. Ю. Юрьев"}}},
+	}
+	for i, shop := range []*models.AgreementWorkshop{&f.shop, &f.other} {
+		shop.StatementSigners = &settings[i]
+		if err := f.db.Save(shop).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := models.AgreementWorkBlock{AgreementID: f.a.ID, WorkshopID: f.other.ID, Name: "Блок 2", NameKey: "блок 2"}
 	f.db.Create(&b)
 	p := models.AgreementWorkPosition{AgreementID: f.a.ID, BlockID: b.ID, Number: f.position.Number, Name: "Вторая позиция"}
 	f.db.Create(&p)
@@ -30,7 +41,12 @@ func TestAllWorkPositionStatements(t *testing.T) {
 	marked := in.Tasks[0]
 	marked.Name = "Не выгружать"
 	marked.Accounted = true
-	in.Tasks = append(in.Tasks, second, marked)
+	in.Tasks = append(in.Tasks, marked)
+	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+		t.Fatal(err)
+	}
+	in.WorkshopID = f.other.ID
+	in.Tasks = []WorkTaskInput{second}
 	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +87,7 @@ func TestAllWorkPositionStatements(t *testing.T) {
 		if i == 1 && (name != "Вторая работа" || hours != "1,25 чел. час") {
 			t.Fatal(name, hours)
 		}
-		checkStatementTableEnd(t, file, 1) // новый код chat: каждая ведомость архива обрезается отдельно
+		checkStatementTableEnd(t, file, 1, &settings[i]) // новый код chat: берём подписи именно этого цеха
 		rows, _ := file.GetRows(sheet)
 		for _, row := range rows {
 			if strings.Contains(strings.Join(row, " "), "Не выгружать") {
@@ -105,7 +121,7 @@ func TestWorkBlockStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	checkStatementTableEnd(t, file, 1) // новый код chat
+	checkStatementTableEnd(t, file, 1, nil) // новый код chat
 	sheet := file.GetSheetName(0)
 	title, _ := file.GetCellValue(sheet, "A10")
 	if strings.Contains(title, "Поз.") || strings.Contains(title, "Объект") || !strings.HasSuffix(title, "Блок.") {
@@ -179,7 +195,7 @@ func TestWorkPositionStatement(t *testing.T) {
 			t.Fatal("materials exported")
 		}
 	}
-	checkStatementTableEnd(t, check, 11) // новый код chat: таблица длиннее исходного шаблона
+	checkStatementTableEnd(t, check, 11, nil) // новый код chat: таблица длиннее исходного шаблона
 	rows, _ := check.GetRows(sheet)
 	for _, row := range rows {
 		if strings.Contains(strings.Join(row, " "), "Учтённая работа") {
@@ -217,13 +233,40 @@ func TestWorkPositionStatementTemplateRowCount(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer file.Close()
-			checkStatementTableEnd(t, file, count)
+			checkStatementTableEnd(t, file, count, nil)
 		})
 	}
 }
 
-// новый код chat: проверяем видимые границы, подписи, объединения и параметры печати.
-func checkStatementTableEnd(t *testing.T, file *excelize.File, count int) {
+// новый код chat: при повторной выгрузке книги меняются состав и порядок подписантов.
+func TestWorkPositionStatementCurrentSigners(t *testing.T) {
+	f := newWorkFixture(t)
+	in := f.input()
+	in.Tasks[0].Materials = nil
+	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+		t.Fatal(err)
+	}
+	many := &models.WorkshopStatementSigners{Approver: models.StatementSigner{Position: "Управляющий", Name: "А. Б. Орлов"}}
+	for i := 0; i < 6; i++ {
+		many.Signers = append(many.Signers, models.StatementSigner{Position: fmt.Sprintf("Должность %d", i+1), Name: fmt.Sprintf("Подписант %d", i+1)})
+	}
+	cases := []*models.WorkshopStatementSigners{many, {Approver: many.Approver, Signers: []models.StatementSigner{many.Signers[4], many.Signers[1]}}, {}}
+	for _, settings := range cases {
+		f.shop.StatementSigners = settings
+		if err := f.db.Save(&f.shop).Error; err != nil {
+			t.Fatal(err)
+		}
+		file, err := BuildWorkOrderPositionStatement(f.db, f.a.ID, f.book.ID, f.position.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkStatementTableEnd(t, file, 1, settings)
+		file.Close()
+	}
+}
+
+// новый код chat: проверяем видимые границы, состав подписантов, объединения и параметры печати.
+func checkStatementTableEnd(t *testing.T, file *excelize.File, count int, settings *models.WorkshopStatementSigners) {
 	t.Helper()
 	sheet := file.GetSheetName(0)
 	lastRow := 13 + count
@@ -254,10 +297,34 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int) {
 		}
 	}
 	delta := count - 9
-	for row, want := range map[int]string{26: "Р.А. Петров ", 29: "М.Г. Смирнов"} {
-		cell := fmt.Sprintf("F%d", row+delta)
+	if settings == nil {
+		settings = &models.WorkshopStatementSigners{}
+	}
+	signers := settings.Signers
+	if len(signers) == 0 {
+		signers = make([]models.StatementSigner, 4)
+	}
+	wantCells := map[string]string{"A3": "УТВЕРЖДАЮ:", "A4": settings.Approver.Position, "A5": settings.Approver.Name, "A7": `"____" ________________ 202_ г.`}
+	for i, signer := range signers {
+		wantCells[fmt.Sprintf("B%d", 26+delta+i)] = signer.Position
+		wantCells[fmt.Sprintf("F%d", 26+delta+i)] = signer.Name
+	}
+	for cell, want := range wantCells {
 		if got, err := file.GetCellValue(sheet, cell); err != nil || got != want {
 			t.Fatalf("signature %s: got %q, want %q (%v)", cell, got, want, err)
+		}
+	}
+	rows, err := file.GetRows(sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		for _, cell := range row {
+			for _, old := range []string{"Воробьев", "Р.А. Петров", "А.А. Дрягин", "И.П. Калинин", "М.Г. Смирнов"} {
+				if strings.Contains(cell, old) {
+					t.Fatalf("template signer %q remained in %q", old, cell)
+				}
+			}
 		}
 	}
 	merges, err := file.GetMergeCells(sheet)
@@ -265,7 +332,8 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int) {
 		t.Fatal(err)
 	}
 	wantMerges := map[string]bool{"A1:F1": true, "A9:F9": true, "A10:F10": true}
-	for _, row := range []int{26 + delta, 31 + delta} {
+	signerDelta := len(signers) - 4
+	for _, row := range []int{26 + delta, 31 + delta + signerDelta} {
 		wantMerges[fmt.Sprintf("B%d:D%d", row, row)] = true
 	}
 	for _, merge := range merges {
@@ -278,7 +346,7 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int) {
 	if len(wantMerges) > 0 {
 		t.Fatal("missing merges", wantMerges)
 	}
-	wantArea := fmt.Sprintf("'%s'!$A$1:$G$%d", sheet, 34+delta)
+	wantArea := fmt.Sprintf("'%s'!$A$1:$G$%d", sheet, 34+delta+signerDelta)
 	wantTitles := fmt.Sprintf("'%s'!$13:$13", sheet)
 	area, titles := false, false
 	for _, name := range file.GetDefinedName() {

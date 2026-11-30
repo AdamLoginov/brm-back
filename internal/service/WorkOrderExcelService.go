@@ -20,7 +20,7 @@ type workExcelSheet struct {
 var workExcelSheets = []workExcelSheet{
 	{"Смены", []workExcelColumn{{"Ключ смены", "key"}, {"Дата", "date"}, {"Цех", "shops"}, {"Смена (1 или 2)", "shift"}}},
 	{"Сотрудники", []workExcelColumn{{"Ключ строки", "key"}, {"Ключ смены", "parent"}, {"Сотрудник", "employees"}, {"Часы", "q2"}}},
-	{"Работы", []workExcelColumn{{"Ключ работы", "key"}, {"Ключ смены", "parent"}, {"Наименование работы", "text"}, {"Единица", "units"}, {"Количество", "q3"}, {"Человеко-часы", "hours"}, {"Блок", "blocks"}, {"Позиция", "positions"}, {"Учтён", "bool"}}}, // новый код chat
+	{"Работы", []workExcelColumn{{"Ключ работы", "key"}, {"Ключ смены", "parent"}, {"Наименование работы", "text"}, {"Единица", "units"}, {"Количество", "q3"}, {"Человеко-часы", "hours"}, {"Блок", "blocks"}, {"Позиция", "positions"}, {"Не учтён", "bool"}}}, // новый код chat
 	{"Материалы работ", []workExcelColumn{{"Ключ строки", "key"}, {"Ключ работы", "parent"}, {"Материал", "materials"}, {"Количество", "q3"}}},
 }
 

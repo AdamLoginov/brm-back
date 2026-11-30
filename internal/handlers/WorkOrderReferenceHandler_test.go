@@ -2,12 +2,14 @@
 package handlers
 
 import (
+	"encoding/json"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"net/http/httptest"
 	"path/filepath"
 	"project/internal/database"
 	"project/internal/models"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,6 +92,78 @@ func TestWorkReferences(t *testing.T) {
 	if call("PATCH", "blocks", a.ID, directBlock.ID, `{"name":"Самостоятельный","workshop_id":`+strconv.Itoa(int(otherShop.ID))+`}`) != 400 {
 		t.Fatal("directly used block moved")
 	}
+	// --------- конец нового кода chat
+
+	// --------- новый код chat: запись подписантов и выдача из справочника после повторного чтения БД
+	t.Run("workshop statement signers", func(t *testing.T) {
+		readShop := func(id uint) models.AgreementWorkshop {
+			t.Helper()
+			r := httptest.NewRequest("GET", "/", nil)
+			r.SetPathValue("id", strconv.Itoa(int(a.ID)))
+			w := httptest.NewRecorder()
+			WorkOrderReferenceHandler(w, r)
+			var references struct {
+				Workshops []models.AgreementWorkshop `json:"workshops"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &references); w.Code != 200 || err != nil {
+				t.Fatalf("cannot read workshops: %d, %v", w.Code, err)
+			}
+			for _, workshop := range references.Workshops {
+				if workshop.ID == id {
+					return workshop
+				}
+			}
+			t.Fatalf("missing workshop %d", id)
+			return models.AgreementWorkshop{}
+		}
+		if readShop(shop.ID).StatementSigners != nil {
+			t.Fatal("expected no settings for existing workshop")
+		}
+		const body = `{"name":"Цех с подписями","statement_signers":{"approver":{"position":" Директор ","name":" А.В. Иванов "},"signers":[{"position":" Механик "},{"name":" Б.И. Сидоров "},{}]}}`
+		if code := call("POST", "workshops", a.ID, 0, body); code != 200 {
+			t.Fatalf("create with signers: %d", code)
+		}
+		var created models.AgreementWorkshop
+		if err := db.Where("agreement_id = ? AND name = ?", a.ID, "Цех с подписями").First(&created).Error; err != nil {
+			t.Fatal(err)
+		}
+		want := &models.WorkshopStatementSigners{
+			Approver: models.StatementSigner{Position: "Директор", Name: "А.В. Иванов"},
+			Signers:  []models.StatementSigner{{Position: "Механик"}, {Name: "Б.И. Сидоров"}, {}},
+		}
+		if got := readShop(created.ID).StatementSigners; !reflect.DeepEqual(got, want) {
+			t.Fatalf("stored signers: %#v", got)
+		}
+		if code := call("PATCH", "workshops", a.ID, created.ID, `{"name":"Переименован"}`); code != 200 {
+			t.Fatal("rename failed", code)
+		}
+		if code := call("PATCH", "workshops", b.ID, created.ID, `{"name":"Чужой","statement_signers":{}}`); code != 404 {
+			t.Fatal("foreign write allowed", code)
+		}
+		if code := call("PATCH", "units", a.ID, unit.ID, `{"name":"м","statement_signers":{}}`); code != 400 {
+			t.Fatal("accepted workshop signers for a unit", code)
+		}
+		tooLong := strings.Repeat("Я", 32766) + "𐐀"
+		if code := call("PATCH", "workshops", a.ID, created.ID, `{"name":"Переименован","statement_signers":{"signers":[{"name":"`+tooLong+`"}]}}`); code != 400 {
+			t.Fatal("oversized Excel cell accepted", code)
+		}
+		if got := readShop(created.ID); got.Name != "Переименован" || !reflect.DeepEqual(got.StatementSigners, want) {
+			t.Fatal("unexpected settings after rename or rejected updates", got)
+		}
+		if code := call("PATCH", "workshops", a.ID, created.ID, `{"name":"Переименован","statement_signers":{"signers":[{"name":"Новый подписант"}]}}`); code != 200 {
+			t.Fatal("updating signers failed", code)
+		}
+		want = &models.WorkshopStatementSigners{Signers: []models.StatementSigner{{Name: "Новый подписант"}}}
+		if got := readShop(created.ID).StatementSigners; !reflect.DeepEqual(got, want) {
+			t.Fatal("replacement failed", got)
+		}
+		if code := call("PATCH", "workshops", a.ID, created.ID, `{"name":"Переименован","statement_signers":{}}`); code != 200 {
+			t.Fatal("clearing settings failed", code)
+		}
+		if got := readShop(created.ID).StatementSigners; got == nil || len(got.Signers) != 0 || got.Approver != (models.StatementSigner{}) {
+			t.Fatal("expected empty settings", got)
+		}
+	})
 	// --------- конец нового кода chat
 }
 

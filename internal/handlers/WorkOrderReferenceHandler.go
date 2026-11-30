@@ -4,6 +4,8 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"project/internal/service"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 func workJSON(w http.ResponseWriter, v interface{}) {
@@ -66,11 +69,28 @@ func workAgreement(w http.ResponseWriter, r *http.Request) uint {
 }
 
 type workReferenceInput struct {
-	Name       string `json:"name"`
-	Number     string `json:"number"`
-	WorkshopID uint   `json:"workshop_id"`
-	BlockID    uint   `json:"block_id"`
-	UnitID     uint   `json:"unit_id"`
+	Name             string                           `json:"name"`
+	Number           string                           `json:"number"`
+	WorkshopID       uint                             `json:"workshop_id"`
+	BlockID          uint                             `json:"block_id"`
+	UnitID           uint                             `json:"unit_id"`
+	StatementSigners *models.WorkshopStatementSigners `json:"statement_signers"` // новый код chat
+}
+
+// новый код chat: Excel учитывает символы за пределами BMP как две единицы UTF-16.
+func prepareStatementSigner(signer *models.StatementSigner) error {
+	signer.Position = strings.TrimSpace(signer.Position)
+	signer.Name = strings.TrimSpace(signer.Name)
+	for _, text := range []string{signer.Position, signer.Name} {
+		length := 0
+		for _, r := range text {
+			length += utf16.RuneLen(r)
+			if length > excelize.TotalCellChars {
+				return fmt.Errorf("Должность и ФИО подписанта могут содержать до %d символов в каждой ячейке Excel", excelize.TotalCellChars)
+			}
+		}
+	}
+	return nil
 }
 
 func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +124,27 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 	if !remove && !workDecode(w, r, &input) {
 		return
 	}
+	// --------- новый код chat: проверяем подписи до открытия транзакции
+	if signers := input.StatementSigners; signers != nil {
+		if kind != "workshops" {
+			http.Error(w, "Подписанты ведомости задаются в настройках цеха", http.StatusBadRequest)
+			return
+		}
+		if err := prepareStatementSigner(&signers.Approver); err != nil {
+			workError(w, err)
+			return
+		}
+		if signers.Signers == nil {
+			signers.Signers = []models.StatementSigner{}
+		}
+		for i := range signers.Signers {
+			if err := prepareStatementSigner(&signers.Signers[i]); err != nil {
+				workError(w, err)
+				return
+			}
+		}
+	}
+	// --------- конец нового кода chat
 	input.Name = strings.Join(strings.Fields(input.Name), " ")
 	input.Number = strings.TrimSpace(input.Number)
 	if !remove && (input.Name == "" || len(input.Name) > 500) {
@@ -156,6 +197,11 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 				}
 				return tx.Delete(&row).Error
 			}
+			// --------- новый код chat: при обычном переименовании сохраняем текущих подписантов
+			if input.StatementSigners != nil {
+				row.StatementSigners = input.StatementSigners
+			}
+			// --------- конец нового кода chat
 			row.Name = input.Name
 			row.NameKey = strings.ToLower(input.Name)
 			return tx.Save(&row).Error

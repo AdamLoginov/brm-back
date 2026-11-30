@@ -72,8 +72,55 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 	return f, nil
 }
 
+// --------- новый код chat: заполняем места подписей в исходных координатах шаблона.
+func fillWorkshopStatementSigners(f *excelize.File, sheet string, settings *models.WorkshopStatementSigners) (int, error) {
+	const firstRow, templateRows = 26, 4
+	if settings == nil {
+		settings = &models.WorkshopStatementSigners{}
+	}
+	if err := f.SetCellStr(sheet, "A4", settings.Approver.Position); err != nil {
+		return 0, err
+	}
+	if err := f.SetCellStr(sheet, "A5", settings.Approver.Name); err != nil {
+		return 0, err
+	}
+
+	signers := settings.Signers
+	if len(signers) == 0 {
+		signers = make([]models.StatementSigner, templateRows)
+	}
+	lastTemplateRow := firstRow + templateRows - 1
+	lastSignerRow := firstRow + len(signers) - 1
+	for row := lastTemplateRow; row > lastSignerRow; row-- {
+		if err := f.RemoveRow(sheet, row); err != nil {
+			return 0, err
+		}
+	}
+	for row := lastTemplateRow; row < lastSignerRow; row++ {
+		if err := f.DuplicateRow(sheet, row); err != nil {
+			return 0, err
+		}
+	}
+	for i, signer := range signers {
+		row := firstRow + i
+		if err := f.SetCellStr(sheet, fmt.Sprintf("B%d", row), signer.Position); err != nil {
+			return 0, err
+		}
+		if err := f.SetCellStr(sheet, fmt.Sprintf("F%d", row), signer.Name); err != nil {
+			return 0, err
+		}
+	}
+	return len(signers) - templateRows, nil
+}
+
+// --------- конец нового кода chat
+
 // новый код chat: единое заполнение листа для отдельной и общей выгрузки.
 func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit) error {
+	signatureRowDelta, err := fillWorkshopStatementSigners(f, sheet, shop.StatementSigners) // новый код chat
+	if err != nil {
+		return err
+	}
 	unitNames := map[uint]string{}
 	for _, u := range units {
 		unitNames[u.ID] = u.Name
@@ -183,7 +230,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 			check(f.DeleteDefinedName(&name))
 		}
 	}
-	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$G$%d", strings.ReplaceAll(sheet, "'", "''"), 34+rowDelta)}))
+	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$G$%d", strings.ReplaceAll(sheet, "'", "''"), 34+rowDelta+signatureRowDelta)})) // новый код chat
 	return writeErr
 }
 
@@ -225,7 +272,7 @@ func BuildAllWorkOrderPositionStatements(db *gorm.DB, agreementID, bookID uint) 
 		}
 	}
 	if len(selected) == 0 {
-		return nil, fmt.Errorf("В книге нет работ по позициям без отметки «Учтён»")
+		return nil, fmt.Errorf("В книге нет работ по позициям для выгрузки") // новый код chat
 	}
 	blockMap := map[uint]models.AgreementWorkBlock{}
 	for _, block := range blocks {

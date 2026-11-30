@@ -15,11 +15,24 @@ type MeasurementUnit struct {
 	Name    string `json:"name"`
 	NameKey string `gorm:"uniqueIndex" json:"-"`
 }
+
+// --------- новый код chat: настраиваемые подписи ведомости выбранного цеха
+type StatementSigner struct {
+	Position string `json:"position"`
+	Name     string `json:"name"`
+}
+type WorkshopStatementSigners struct {
+	Approver StatementSigner   `json:"approver"`
+	Signers  []StatementSigner `json:"signers"`
+}
+
+// --------- конец нового кода chat
 type AgreementWorkshop struct {
-	ID          uint   `gorm:"primaryKey" json:"ID"`
-	AgreementID uint   `gorm:"uniqueIndex:workshop_name" json:"agreement_id"`
-	Name        string `json:"name"`
-	NameKey     string `gorm:"uniqueIndex:workshop_name" json:"-"`
+	ID               uint                      `gorm:"primaryKey" json:"ID"`
+	AgreementID      uint                      `gorm:"uniqueIndex:workshop_name" json:"agreement_id"`
+	Name             string                    `json:"name"`
+	NameKey          string                    `gorm:"uniqueIndex:workshop_name" json:"-"`
+	StatementSigners *WorkshopStatementSigners `gorm:"serializer:json" json:"statement_signers"` // новый код chat
 }
 type AgreementWorkBlock struct {
 	ID          uint   `gorm:"primaryKey" json:"ID"`

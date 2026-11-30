@@ -251,7 +251,9 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 			if err != nil {
 				return err
 			}
-			taskHours += task.HoursHundredths
+			if !task.Accounted { // новый код chat: в распределение входят только работы без отметки «Не учтён».
+				taskHours += task.HoursHundredths
+			}
 		}
 		if taskHours < employeeHours {
 			warning = "По работам распределены не все часы сотрудников"
