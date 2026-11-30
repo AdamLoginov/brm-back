@@ -51,7 +51,13 @@ func WorkOrderPositionExcelHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		f, err = service.BuildWorkOrderPositionStatement(database.DB, a, bookID, positionID)
 	} else {
-		f, err = service.BuildWorkOrderPositionExcel(database.DB, a, bookID)
+		// новый код chat: без дат формируется прежний месячный отчёт
+		q := r.URL.Query()
+		var periods []service.PositionExcelPeriod
+		if q.Has("from1") || q.Has("to1") || q.Has("from2") || q.Has("to2") {
+			periods = []service.PositionExcelPeriod{{From: q.Get("from1"), To: q.Get("to1")}, {From: q.Get("from2"), To: q.Get("to2")}}
+		}
+		f, err = service.BuildWorkOrderPositionExcel(database.DB.WithContext(r.Context()), a, bookID, periods...)
 	}
 	if err != nil {
 		workError(w, err)

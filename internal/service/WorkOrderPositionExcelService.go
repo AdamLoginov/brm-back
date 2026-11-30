@@ -6,20 +6,50 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
 )
 
 type positionExcelGroup struct {
-	accounted       bool // новый код chat
 	name, unit      string
-	count           int
 	quantity, hours int64
+	hasHours        bool // новый код chat: явно введённые нулевые часы остаются числом
 	materials       map[string]int64
 }
 
-func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint) (*excelize.File, error) {
+// новый код chat: границы периодов включаются в отчёт
+type PositionExcelPeriod struct{ From, To string }
+
+func positionPeriodLabels(periods []PositionExcelPeriod, book WorkBookDetail) ([]string, error) {
+	// новый код chat: диапазон для последней колонки каждой строки работы
+	dateRange := func(from, to time.Time) string {
+		return from.Format("02.01.2006") + " — " + to.Format("02.01.2006")
+	}
+	if len(periods) == 0 {
+		first := time.Date(book.Year, time.Month(book.Month), 1, 0, 0, 0, 0, time.UTC)
+		return []string{dateRange(first, first.AddDate(0, 1, -1))}, nil
+	}
+	if len(periods) != 2 {
+		return nil, fmt.Errorf("Укажите два периода")
+	}
+	labels := make([]string, 2)
+	for i, p := range periods {
+		from, e1 := time.Parse(time.DateOnly, p.From)
+		to, e2 := time.Parse(time.DateOnly, p.To)
+		if e1 != nil || e2 != nil || from.After(to) || from.Year() != book.Year || int(from.Month()) != book.Month || to.Year() != book.Year || int(to.Month()) != book.Month {
+			return nil, fmt.Errorf("Период %d должен находиться в месяце книги. Проверьте даты начала и окончания", i+1)
+		}
+		labels[i] = dateRange(from, to)
+	}
+	if periods[0].From <= periods[1].To && periods[1].From <= periods[0].To {
+		return nil, fmt.Errorf("Периоды не должны пересекаться")
+	}
+	return labels, nil
+}
+
+func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods ...PositionExcelPeriod) (*excelize.File, error) {
 	var state workExcelState
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -39,26 +69,49 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint) (*exceli
 		}
 		return "№ " + id
 	}
-	sections := map[string]map[string]*positionExcelGroup{}
+	periodLabels, err := positionPeriodLabels(periods, state.Book)
+	if err != nil {
+		return nil, err
+	}
+	dayPeriod := map[uint]int{}
+	for _, d := range state.Book.Days {
+		for i, p := range periods {
+			if d.Date >= p.From && d.Date <= p.To {
+				dayPeriod[d.ID] = i
+			}
+		}
+	}
+	// новый код chat: у одной работы остаются отдельные значения для каждого периода
+	type positionWorks map[string][]*positionExcelGroup
+	sections := map[string]positionWorks{}
 	for _, shift := range state.Book.Shifts {
+		period, inRange := dayPeriod[shift.DayID]
+		if len(periods) > 0 && !inRange {
+			continue
+		}
 		for _, task := range shift.Tasks {
+			if task.Accounted { // новый код chat: исключаем работу и её материалы до группировки по позициям
+				continue
+			}
 			position := workKey(task.PositionID)
 			if sections[position] == nil {
-				sections[position] = map[string]*positionExcelGroup{}
+				sections[position] = positionWorks{}
 			}
 			key := fmt.Sprintf("%s\x00%d", strings.ToLower(strings.Join(strings.Fields(task.Name), " ")), task.UnitID)
-			if task.Accounted {
-				key = fmt.Sprintf("accounted:%d", task.ID)
-			} // новый код chat: индивидуальная строка
-			group := sections[position][key]
-			if group == nil {
-				group = &positionExcelGroup{accounted: task.Accounted, name: task.Name, unit: workKey(task.UnitID), materials: map[string]int64{}} // новый код chat
-				sections[position][key] = group
+			groups := sections[position][key]
+			if groups == nil {
+				groups = make([]*positionExcelGroup, len(periodLabels))
+				sections[position][key] = groups
 			}
-			group.count++
+			group := groups[period]
+			if group == nil {
+				group = &positionExcelGroup{name: task.Name, unit: workKey(task.UnitID), materials: map[string]int64{}}
+				groups[period] = group
+			}
 			group.quantity += workQuantityThousandths(task.WorkOrderTask) // новый код chat
 			if !task.HoursNotSpecified {
 				group.hours += task.HoursHundredths
+				group.hasHours = true
 			}
 			for _, usage := range task.Materials {
 				group.materials[workKey(usage.MaterialID)] += usage.QuantityThousandths
@@ -96,14 +149,20 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint) (*exceli
 	style := func(value *excelize.Style) int { id, err := f.NewStyle(value); check(err); return id }
 	// новый код chat: чёрный текст, белый фон и тонкие границы всех ячеек.
 	borders := []excelize.Border{{Type: "left", Color: "000000", Style: 1}, {Type: "right", Color: "000000", Style: 1}, {Type: "top", Color: "000000", Style: 1}, {Type: "bottom", Color: "000000", Style: 1}}
-	base := style(&excelize.Style{Border: borders, Font: &excelize.Font{Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{Vertical: "top", WrapText: true}})
+	cellStyle := excelize.Style{Border: borders, Font: &excelize.Font{Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{Vertical: "top", WrapText: true}}
+	base := style(&cellStyle)
+	// новый код chat: сохраняем тонкие границы и шрифт при подсветке ячейки
+	withFill := func(color string) int {
+		s := cellStyle
+		s.Fill = excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{color}}
+		return style(&s)
+	}
+	missing := withFill("E1F2FF")
+	secondPeriod := withFill("FFFF00")
 	header := style(&excelize.Style{Border: borders, Font: &excelize.Font{Bold: true, Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{WrapText: true, Vertical: "center"}})
 	sectionStyle := header
 	format := "#,##0.00#" // новый код chat: прежние два знака и третий при необходимости
 	number := style(&excelize.Style{Border: borders, CustomNumFmt: &format, Font: &excelize.Font{Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{Vertical: "top"}})
-	// новый код chat: только учтённые работы выделены бледно-красным.
-	accountedStyle := style(&excelize.Style{Border: borders, Font: &excelize.Font{Size: 11, Color: "000000"}, Fill: excelize.Fill{Type: "pattern", Color: []string{"FCE8E8"}, Pattern: 1}, Alignment: &excelize.Alignment{Vertical: "top", WrapText: true}})
-	accountedNumber := style(&excelize.Style{Border: borders, CustomNumFmt: &format, Font: &excelize.Font{Size: 11, Color: "000000"}, Fill: excelize.Fill{Type: "pattern", Color: []string{"FCE8E8"}, Pattern: 1}, Alignment: &excelize.Alignment{Vertical: "top"}})
 	write := func(row int, values []interface{}) { check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values)) }
 	merge := func(row int, text string, format int) {
 		write(row, []interface{}{text})
@@ -111,7 +170,7 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint) (*exceli
 		check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), format))
 	}
 	// новый код chat: таблица начинается сразу с названий колонок.
-	write(1, []interface{}{"№", "Наименование работы", "Кол-во записей", "Объём", "Ед.", "Чел.-ч", "Материалы"})
+	write(1, []interface{}{"№", "Наименование работы", "Ед.", "Объём", "Чел.-ч", "Материалы", "Период"}) // новый код chat
 	check(f.SetCellStyle(sheet, "A1", "G1", header))
 	keys := []string{}
 	for key := range sections {
@@ -129,53 +188,67 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint) (*exceli
 		merge(row, title, sectionStyle)
 		check(f.SetRowHeight(sheet, row, 36))
 		row++
-		groups := sections[position]
-		names := []string{}
-		for key := range groups {
+		firstWorkRow := row
+		works := sections[position]
+		names := make([]string, 0, len(works))
+		for key := range works {
 			names = append(names, key)
 		}
-		sort.Slice(names, func(i, j int) bool {
-			if groups[names[i]].accounted != groups[names[j]].accounted {
-				return !groups[names[i]].accounted
+		sort.Strings(names)
+		for _, key := range names {
+			for period, group := range works[key] {
+				if group == nil {
+					continue
+				}
+				text := materialText(group.materials)
+				// новый код chat: отсутствующие значения — пустые ячейки Excel
+				values := []interface{}{row - firstWorkRow + 1, group.name, nil, nil, nil, text, periodLabels[period]}
+				if group.unit != "0" {
+					values[2] = label("units", group.unit)
+				}
+				if group.quantity != 0 {
+					values[3] = float64(group.quantity) / 1000
+				}
+				if group.hasHours {
+					values[4] = float64(group.hours) / 100
+				}
+				write(row, values)
+				check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), base))
+				check(f.SetCellStyle(sheet, fmt.Sprintf("D%d", row), fmt.Sprintf("E%d", row), number))
+				for i, col := range []string{"C", "D", "E"} {
+					if values[2+i] == nil {
+						cell := fmt.Sprintf("%s%d", col, row)
+						check(f.SetCellStyle(sheet, cell, cell, missing))
+					}
+				}
+				if period == 1 {
+					cell := fmt.Sprintf("G%d", row)
+					check(f.SetCellStyle(sheet, cell, cell, secondPeriod))
+				}
+				lines := len([]rune(group.name))/48 + 1
+				materialLines := 0
+				for _, line := range strings.Split(text, "\n") {
+					materialLines += len([]rune(line))/55 + 1
+				}
+				if materialLines > lines {
+					lines = materialLines
+				}
+				height := float64(lines*16 + 10)
+				if height > 409 {
+					height = 409
+				}
+				check(f.SetRowHeight(sheet, row, height))
+				row++
 			}
-			return names[i] < names[j]
-		}) // новый код chat
-		for index, key := range names {
-			group := groups[key]
-			text := materialText(group.materials)
-			write(row, []interface{}{index + 1, group.name, group.count, float64(group.quantity) / 1000, label("units", group.unit), float64(group.hours) / 100, text})
-			rowStyle, numberStyle := base, number
-			if group.accounted {
-				rowStyle, numberStyle = accountedStyle, accountedNumber
-			} // новый код chat
-			check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), rowStyle))
-			for _, column := range []string{"D", "F"} {
-				address := fmt.Sprintf("%s%d", column, row)
-				check(f.SetCellStyle(sheet, address, address, numberStyle)) // новый код chat
-			}
-			lines := len([]rune(group.name))/48 + 1
-			materialLines := 0
-			for _, line := range strings.Split(text, "\n") {
-				materialLines += len([]rune(line))/55 + 1
-			}
-			if materialLines > lines {
-				lines = materialLines
-			}
-			height := float64(lines*16 + 10)
-			if height > 409 {
-				height = 409
-			}
-			check(f.SetRowHeight(sheet, row, height))
-			row++
 		}
 	}
 	if len(keys) == 0 {
-		merge(2, "В книге пока нет работ.", base)
+		merge(2, "Нет работ для выгрузки.", base)
 	}
 	for _, col := range []struct {
 		name  string
 		width float64
-	}{{"A", 6}, {"B", 52}, {"C", 17}, {"D", 14}, {"E", 10}, {"F", 14}, {"G", 65}} {
+	}{{"A", 6}, {"B", 52}, {"C", 10}, {"D", 14}, {"E", 14}, {"F", 65}, {"G", 28}} {
 		check(f.SetColWidth(sheet, col.name, col.name, col.width))
 	}
 	check(f.SetRowHeight(sheet, 1, 30))
