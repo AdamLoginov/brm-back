@@ -20,6 +20,7 @@ type ActivityField struct {
 	Name, Label string
 	Hidden      bool
 	Format      string
+	Reference   string // новый код chat: справочник с видимым названием выбранной записи
 }
 
 type ActivityTable struct {
@@ -101,15 +102,13 @@ func installActivityTriggers(tx *gorm.DB, specs []ActivityTable) error {
 			return err
 		}
 	}
-	var employeeColumns []string
-	if err := tx.Raw("SELECT name FROM pragma_table_info('employee_cards', 'main') WHERE name IN ('id','surname','name','middle_name')").Scan(&employeeColumns).Error; err != nil {
+	// новый код chat: схема доступных справочников проверяется при установке триггеров.
+	schema, err := activityTableColumns(tx)
+	if err != nil {
 		return err
 	}
 	for _, table := range specs {
-		var columns []string
-		if err := tx.Raw("SELECT name FROM pragma_table_info(?, 'main')", table.Name).Scan(&columns).Error; err != nil {
-			return err
-		}
+		columns := schema[table.Name]
 		if len(columns) == 0 {
 			continue
 		}
@@ -132,7 +131,7 @@ func installActivityTriggers(tx *gorm.DB, specs []ActivityTable) error {
 			name := "_brm_audit_tr_" + table.Name + "_" + event + "_" + action
 			stmt := "CREATE TEMP TRIGGER " + sqlIdentifier(name) + " AFTER " + event + " ON main." + sqlIdentifier(table.Name) +
 				" WHEN EXISTS(SELECT 1 FROM _brm_audit_active) AND (" + condition + ") BEGIN " +
-				activityInsertSQL(table, id, action, employeeColumns) + "; END"
+				activityInsertSQL(table, id, action, schema) + "; END"
 			return tx.Exec(stmt).Error
 		}
 		liveNew, liveOld := "1", "1"
@@ -160,32 +159,27 @@ func installActivityTriggers(tx *gorm.DB, specs []ActivityTable) error {
 	return nil
 }
 
-func activityInsertSQL(table ActivityTable, id, action string, employeeColumns []string) string {
+func activityInsertSQL(table ActivityTable, id, action string, schema map[string][]string) string {
 	prefix := "NEW."
 	if action == "delete" {
 		prefix = "OLD."
 	}
-	record := activityObjectSQL(table, id, prefix, employeeColumns)
+	record := activityObjectSQL(table, id, prefix, schema["employee_cards"])
 	projections := make([]string, 0, len(table.Fields))
 	for _, field := range table.Fields {
-		col := sqlIdentifier(field.Name)
 		before, after := "NULL", "NULL"
 		if !field.Hidden {
 			if action != "create" {
-				before = activityFieldSQL("OLD."+col, field.Format)
+				before = activityVisibleValue(table, field, "OLD.", schema)
 			}
 			if action != "delete" {
-				after = activityFieldSQL("NEW."+col, field.Format)
+				after = activityVisibleValue(table, field, "NEW.", schema)
 			}
 		}
 		item := "SELECT json_object('label'," + sqlText(field.Label) + ",'before'," + before +
 			",'after'," + after + ",'hidden',json('" + strconv.FormatBool(field.Hidden) + "')) AS item"
 		if action == "update" {
-			oldValue, newValue := "OLD."+col, "NEW."+col
-			if field.Format == approvalPaymentFormat {
-				oldValue, newValue = before, after
-			}
-			item += " WHERE " + oldValue + " IS NOT " + newValue
+			item += " WHERE " + activityUpdateCondition(table, field, before, after)
 		}
 		projections = append(projections, item)
 	}

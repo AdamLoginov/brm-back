@@ -1,0 +1,189 @@
+// --------- новый код chat: журнал показывает только изменения видимых пользователю данных.
+package service
+
+import (
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"project/internal/database"
+	"project/internal/models"
+
+	"gorm.io/gorm"
+)
+
+type ActivityEntry struct {
+	ID         uint                   `json:"id"`
+	CreatedAt  time.Time              `json:"created_at"`
+	UserLogin  string                 `json:"user_login"`
+	Action     string                 `json:"action"`
+	Object     string                 `json:"object"`
+	Preview    *models.ActivityChange `json:"preview"`
+	HasDetails bool                   `json:"has_details"`
+}
+
+type activityPreview struct {
+	first      *models.ActivityChange
+	action     string
+	sawRaw     bool
+	hasDetails bool
+	cursor     uint
+}
+
+func shortenActivityText(value string) string {
+	if utf8.RuneCountInString(value) <= 90 {
+		return value
+	}
+	return string([]rune(value)[:89]) + "…"
+}
+
+func needsActivityDetails(change models.ActivityChange) bool {
+	if len(change.Fields) > 1 || utf8.RuneCountInString(change.Object) > 90 {
+		return true
+	}
+	for _, field := range change.Fields {
+		for _, value := range []*string{field.Before, field.After} {
+			if value != nil && (utf8.RuneCountInString(*value) > 90 || strings.Contains(*value, "\n")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Берём несколько строк по индексу каждого действия одновременно. Массовый импорт
+// перестаёт участвовать в запросе, как только набрано достаточно для его анонса.
+func activityPreviews(db *gorm.DB, logs []models.ActivityLog) (map[uint]*activityPreview, error) {
+	states := make(map[uint]*activityPreview, len(logs))
+	pending := make([]uint, 0, len(logs))
+	for _, log := range logs {
+		states[log.ID] = &activityPreview{action: log.Action}
+		pending = append(pending, log.ID)
+	}
+	for batch := 8; len(pending) > 0; batch = min(batch*2, 128) {
+		queries := make([]string, 0, len(pending))
+		args := make([]any, 0, 3*len(pending))
+		for _, id := range pending {
+			queries = append(queries, "SELECT * FROM (SELECT id, activity_log_id, object, action, fields FROM activity_changes WHERE activity_log_id = ? AND id > ? ORDER BY id LIMIT ?)")
+			args = append(args, id, states[id].cursor, batch)
+		}
+		var rows []models.ActivityChange
+		if err := db.Raw(strings.Join(queries, " UNION ALL ")+" ORDER BY activity_log_id, id", args...).Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		counts := make(map[uint]int, len(pending))
+		for _, row := range rows {
+			state := states[row.ActivityLogID]
+			state.sawRaw, state.cursor = true, row.ID
+			counts[row.ActivityLogID]++
+			// Если удаление категории сначала очистило её у расхода, анонсируем само удаление.
+			if state.hasDetails && state.first.Action == state.action {
+				continue
+			}
+			visible, ok := database.PublicActivityChange(row)
+			if !ok {
+				continue
+			}
+			if state.first != nil {
+				state.hasDetails = true
+				if visible.Action == state.action && state.first.Action != state.action {
+					state.first = &visible
+				}
+				continue
+			}
+			state.first = &visible
+			state.hasDetails = needsActivityDetails(visible)
+		}
+		next := pending[:0]
+		for _, id := range pending {
+			if !states[id].hasDetails && counts[id] == batch {
+				next = append(next, id)
+			}
+		}
+		pending = next
+	}
+	return states, nil
+}
+
+func ReadActivityEntries(db *gorm.DB, before uint, limit int) ([]ActivityEntry, bool, error) {
+	items := make([]ActivityEntry, 0, limit)
+	pageSize := max(24, limit+1)
+	for {
+		var logs []models.ActivityLog
+		q := db.Order("id DESC").Limit(pageSize)
+		if before != 0 {
+			q = q.Where("id < ?", before)
+		}
+		if err := q.Find(&logs).Error; err != nil {
+			return nil, false, err
+		}
+		states, err := activityPreviews(db, logs)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, log := range logs {
+			state := states[log.ID]
+			heading := database.PublicActivityHeading(log.Object)
+			if state.first != nil {
+				heading = state.first.Object
+			} else if state.sawRaw || heading == "" {
+				continue
+			}
+			if len(items) == limit {
+				return items, true, nil
+			}
+			if state.first != nil && state.hasDetails {
+				heading = shortenActivityText(heading)
+				state.first.Object = heading
+				if len(state.first.Fields) > 0 {
+					state.first.Fields = state.first.Fields[:1]
+					field := &state.first.Fields[0]
+					for _, value := range []*string{field.Before, field.After} {
+						if value != nil {
+							*value = shortenActivityText(*value)
+						}
+					}
+				}
+			}
+			login := log.UserLogin
+			if login == "Пользователь № "+strconv.FormatUint(uint64(log.UserID), 10) {
+				login = "Пользователь"
+			}
+			items = append(items, ActivityEntry{ID: log.ID, CreatedAt: log.CreatedAt, UserLogin: login,
+				Action: log.Action, Object: heading, Preview: state.first, HasDetails: state.hasDetails})
+		}
+		if len(logs) < pageSize {
+			return items, false, nil
+		}
+		before = logs[len(logs)-1].ID
+	}
+}
+
+func ReadActivityChanges(db *gorm.DB, eventID, after uint, limit int) ([]models.ActivityChange, bool, error) {
+	items := make([]models.ActivityChange, 0, limit)
+	batch := max(64, limit+1)
+	for {
+		var rows []models.ActivityChange
+		err := db.Where("activity_log_id = ? AND id > ?", eventID, after).Order("id").Limit(batch).Find(&rows).Error
+		if err != nil {
+			return nil, false, err
+		}
+		for _, row := range rows {
+			visible, ok := database.PublicActivityChange(row)
+			if !ok {
+				continue
+			}
+			if len(items) == limit {
+				return items, true, nil
+			}
+			items = append(items, visible)
+		}
+		if len(rows) < batch {
+			return items, false, nil
+		}
+		after = rows[len(rows)-1].ID
+	}
+}
+
+// --------- конец нового кода chat

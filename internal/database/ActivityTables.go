@@ -16,6 +16,10 @@ func buildActivityTables() []ActivityTable {
 	field := func(name, label string) ActivityField {
 		return ActivityField{Name: name, Label: label}
 	}
+	// новый код chat: названия выбранных в интерфейсе записей сохраняются в момент изменения.
+	ref := func(name, label, table string) ActivityField {
+		return ActivityField{Name: name, Label: label, Reference: table}
+	}
 	formatted := func(name, label, format string) ActivityField {
 		return ActivityField{Name: name, Label: label, Format: format}
 	}
@@ -23,10 +27,9 @@ func buildActivityTables() []ActivityTable {
 	money := func(name, label string) ActivityField { return formatted(name, label, "kopecks") }
 
 	name := field("name", "Наименование")
-	agreement := field("agreement_id", "Договор №")
-	employee := field("employee_card_id", "Карточка сотрудника №")
+	agreement := ref("agreement_id", "Договор", "agreements")
+	employee := ref("employee_card_id", "Сотрудник", "employee_cards")
 	employeeName := field("employee_name", "ФИО сотрудника")
-	category := field("category_id", "Категория №")
 	date := field("date", "Дата")
 	month := field("month", "Месяц")
 	year := field("year", "Год")
@@ -34,20 +37,20 @@ func buildActivityTables() []ActivityTable {
 	status := field("status", "Статус")
 	amount := money("amount_kopecks", "Сумма")
 	timesheet := field("time_sheet_month_id", "Табель №")
-	workshop := field("workshop_id", "Цех №")
-	block := field("block_id", "Блок №")
+	workshop := ref("workshop_id", "Цех", "agreement_workshops")
+	block := ref("block_id", "Блок", "agreement_work_blocks")
 	shift := field("shift_id", "Запись смены №")
-	unit := field("unit_id", "Единица измерения №")
+	unit := ref("unit_id", "Единица измерения", "measurement_units")
 	hours := formatted("hours_hundredths", "Часы", "hundredths")
 	quantity := formatted("quantity_thousandths", "Количество", "thousandths")
-	material := field("material_id", "Материал №")
+	warehouseMaterial := ref("material_id", "Материал", "warehouse_materials")
 	storedFile := field("stored_file_id", "Файл №")
 	fileName := field("file_name", "Имя файла")
 	fileSize := field("file_size", "Размер файла, байт")
 	mime := field("mime_type", "Тип файла")
-	manager := field("manager_card_id", "Контакт поставщика №")
+	manager := ref("manager_card_id", "Контакт поставщика", "manager_cards")
 	order := field("order_id", "Заказ №")
-	task := field("task_id", "Задача №")
+	task := ref("task_id", "Задача", "tasks")
 	author := field("author_user_id", "Пользователь №")
 	closedAt := field("closed_at", "Дата закрытия")
 	settled := flag("is_settled", "Закрыто")
@@ -62,19 +65,19 @@ func buildActivityTables() []ActivityTable {
 			field("phones", "Телефоны"), field("emails", "Электронная почта"), comment),
 		table("estimates", "Смета", name, agreement),
 		table("materials", "Материал сметы",
-			field("estimate_id", "Смета №"), field("id_smeta", "Номер в смете"), name,
+			ref("estimate_id", "Смета", "estimates"), field("id_smeta", "Номер в смете"), name,
 			field("type_unit", "Единица измерения"), field("quantity", "Количество"), field("price_smeta", "Сметная цена, ₽")),
 		table("suplers", "Поставщик", name, field("link", "Ссылка")),
 		table("category_suppliers", "Категория поставщиков", name),
 		table("supplier_categories", "Категория поставщика",
-			field("suplers_id", "Поставщик №"), field("category_suppliers_id", "Категория №")),
+			ref("suplers_id", "Поставщик", "suplers"), ref("category_suppliers_id", "Категория", "category_suppliers")),
 		table("manager_cards", "Контакт поставщика",
-			field("supplier_id", "Поставщик №"), field("full_name", "ФИО"),
+			ref("supplier_id", "Поставщик", "suplers"), field("full_name", "ФИО"),
 			field("email", "Электронная почта"), field("phone_number", "Телефон")),
 		table("orders", "Заказ",
 			agreement, manager, field("message", "Текст заказа"), flag("status", "Статус заказа"),
 			flag("is_paid", "Оплачен"), field("attachment_id", "Вложение №"), comment),
-		table("order_materials", "Материал заказа", order, material,
+		table("order_materials", "Материал заказа", order, ref("material_id", "Материал", "materials"),
 			field("quanity", "Количество"), field("price_order", "Цена заказа, ₽"), comment),
 		table("dialogs", "Переписка по заказу", order, manager, field("email_to", "Адрес получателя")),
 		table("emails", "Письмо",
@@ -98,13 +101,13 @@ func buildActivityTables() []ActivityTable {
 			field("shoe_size", "Размер обуви"), field("height_cm", "Рост, см")),
 		table("employee_specializations", "Специализация", name),
 		table("employee_card_specializations", "Специализация сотрудника",
-			employee, field("employee_specialization_id", "Специализация №")),
+			employee, ref("employee_specialization_id", "Специализация", "employee_specializations")),
 		table("employee_document_groups", "Надкатегория документов", name, field("priority", "Приоритет")),
 		table("category_employee_documents", "Категория документов",
-			field("category_name", "Наименование"), field("group_id", "Надкатегория №")),
+			field("category_name", "Наименование"), ref("group_id", "Надкатегория", "employee_document_groups")),
 		table("employee_documents", "Документ сотрудника",
 			employee, field("document_name", "Название документа"), flag("document_real", "Оригинал документа"),
-			field("category_employee_document_id", "Категория №"), fileName, fileSize, mime, storedFile),
+			ref("category_employee_document_id", "Категория", "category_employee_documents"), fileName, fileSize, mime, storedFile),
 		table("stored_files", "Загруженный файл",
 			field("original_name", "Имя файла"), field("size", "Размер файла, байт"), mime,
 			field("uploaded_by", "Загрузил пользователь №"), field("kind", "Назначение файла")),
@@ -112,9 +115,9 @@ func buildActivityTables() []ActivityTable {
 			ActivityField{Name: "password", Label: "Пароль", Hidden: true}),
 		table("tasks", "Задача",
 			field("message", "Текст задачи"), field("priority", "Приоритет"), flag("status", "Выполнена"),
-			field("from_user_id", "Автор №"), field("to_user_id", "Исполнитель №"), field("due_date", "Срок выполнения"),
-			field("completed_at", "Дата выполнения"), field("completed_by_id", "Выполнил пользователь №")),
-		table("task_assignees", "Исполнитель задачи", task, field("user_id", "Пользователь №")),
+			ref("from_user_id", "Автор", "users"), ref("to_user_id", "Исполнитель", "users"), field("due_date", "Срок выполнения"),
+			field("completed_at", "Дата выполнения"), ref("completed_by_id", "Выполнил", "users")),
+		table("task_assignees", "Исполнитель задачи", task, ref("user_id", "Исполнитель", "users")),
 		table("task_attachments", "Вложение задачи", task, field("name", "Имя файла"), field("mime", "Тип файла"), storedFile),
 		table("notifications", "Уведомление",
 			field("recipient_id", "Получатель №"), task, field("actor_id", "Автор действия №"),
@@ -123,8 +126,9 @@ func buildActivityTables() []ActivityTable {
 
 		table("time_sheet_months", "Месячный табель",
 			agreement, month, year, field("shift_hours", "Часы в смене"), money("absence_penalty_kopecks", "Штраф за прогул"),
-			money("daily_allowance_kopecks", "Суточные за день"), field("daily_allowance_disabled_ids", "Отключены суточные у сотрудников №"),
-			field("hidden_employee_ids", "Скрыты сотрудники №")),
+			money("daily_allowance_kopecks", "Суточные за день"),
+			ActivityField{Name: "daily_allowance_disabled_ids", Label: "Суточные отключены у сотрудников", Reference: "employee_cards", Format: "reference_list"},
+			ActivityField{Name: "hidden_employee_ids", Label: "Скрытые сотрудники", Reference: "employee_cards", Format: "reference_list"}),
 		table("timesheet_month_employees", "Сотрудник в табеле", timesheet, employee),
 		table("time_sheets", "Отметка табеля", timesheet, agreement, employee, date, field("status", "Часы или отметка")),
 		table("daily_allowance_accruals", "Начисление суточных", agreement, timesheet, employee, employeeName, date, amount),
@@ -149,7 +153,7 @@ func buildActivityTables() []ActivityTable {
 			field("author_name", "Согласовал"), formatted("snapshot", "Согласованная выплата", approvalPaymentFormat)),
 		table("salary_approval_batches", "Групповое согласование", author),
 		table("expense_categories", "Категория расходов", name),
-		table("expenses", "Расход", agreement, employee, field("name", "Назначение"), category, field("account", "Счёт"),
+		table("expenses", "Расход", agreement, employee, field("name", "Назначение"), ref("category_id", "Категория", "expense_categories"), field("account", "Счёт"),
 			field("expense_date", "Дата расхода"), field("price", "Сумма, ₽"), flag("is_reimbursed", "Возмещён")),
 
 		table("tools", "Инструмент", name, agreement, employee, field("inv_number", "Инвентарный номер"),
@@ -157,7 +161,7 @@ func buildActivityTables() []ActivityTable {
 			field("inspection_date", "Дата проверки"), field("next_inspection_date", "Следующая проверка")),
 		table("ppes", "СИЗ", name, agreement, employee, field("size", "Размер"), field("category", "Категория"), money("price_kopecks", "Цена")),
 		table("consumable_categories", "Категория расходников", name),
-		table("consumables", "Расходник", name, agreement, category, field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
+		table("consumables", "Расходник", name, agreement, ref("category_id", "Категория", "consumable_categories"), field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
 
 		table("measurement_units", "Единица измерения", name),
 		table("agreement_workshops", "Цех", agreement, name, field("statement_signers", "Подписанты ведомости")),
@@ -168,13 +172,13 @@ func buildActivityTables() []ActivityTable {
 		table("work_order_shifts", "Смена", agreement, field("day_id", "День книги №"), workshop, field("number", "Номер смены")),
 		table("work_order_employees", "Сотрудник смены", shift, employee, employeeName, hours),
 		table("work_order_tasks", "Работа в смене",
-			shift, name, block, field("position_id", "Позиция №"), unit, formatted("quantity_thousandths", "Объём", "thousandths"),
+			shift, name, block, ref("position_id", "Позиция", "agreement_work_positions"), unit, formatted("quantity_thousandths", "Объём", "thousandths"),
 			formatted("quantity_hundredths", "Объём в прежнем формате", "hundredths"), hours,
 			flag("hours_not_specified", "Часы не указаны"), flag("accounted", "Не учтена")),
 		table("warehouse_materials", "Материал склада", agreement, workshop, name, unit,
 			field("nomenclature_number", "Номенклатурный номер"), money("unit_price_kopecks", "Цена за единицу")),
-		table("warehouse_receipts", "Приход материала", material, date, quantity),
-		table("work_order_materials", "Материал работы", field("task_id", "Работа №"), material, quantity),
+		table("warehouse_receipts", "Приход материала", warehouseMaterial, date, quantity),
+		table("work_order_materials", "Материал работы", ref("task_id", "Работа", "work_order_tasks"), warehouseMaterial, quantity),
 	}
 }
 

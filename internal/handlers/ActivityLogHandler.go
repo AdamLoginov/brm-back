@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"project/internal/database"
 	"project/internal/middleware"
-	"project/internal/models"
+	"project/internal/service"
 	"strconv"
 )
 
@@ -15,7 +15,7 @@ func ActivityLogHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := 50
-	query := database.DB.Model(&models.ActivityLog{})
+	var before uint
 	if value := r.URL.Query().Get("limit"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 1 || n > 100 {
@@ -30,16 +30,13 @@ func ActivityLogHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректная граница страницы", http.StatusBadRequest)
 			return
 		}
-		query = query.Where("id < ?", id)
+		before = uint(id)
 	}
-	items := []models.ActivityLog{}
-	if err := query.Order("id DESC").Limit(limit + 1).Find(&items).Error; err != nil {
+	// новый код chat: пропускаем скрытые действия до расчёта границы страницы.
+	items, hasMore, err := service.ReadActivityEntries(database.DB.WithContext(r.Context()), before, limit)
+	if err != nil {
 		http.Error(w, "Не удалось загрузить журнал действий", http.StatusInternalServerError)
 		return
-	}
-	hasMore := len(items) > limit
-	if hasMore {
-		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	workJSON(w, map[string]interface{}{"items": items, "has_more": hasMore})
@@ -64,23 +61,19 @@ func ActivityChangesHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	query := database.DB.Where("activity_log_id = ?", id)
+	var after uint
 	if raw := r.URL.Query().Get("after"); raw != "" {
 		cursor, err := strconv.ParseUint(raw, 10, 63)
 		if err != nil {
 			http.Error(w, "Некорректная граница страницы", http.StatusBadRequest)
 			return
 		}
-		query = query.Where("id > ?", cursor)
+		after = uint(cursor)
 	}
-	items := []models.ActivityChange{}
-	if err := query.Order("id ASC").Limit(limit + 1).Find(&items).Error; err != nil {
+	items, hasMore, err := service.ReadActivityChanges(database.DB.WithContext(r.Context()), uint(id), after, limit) // новый код chat
+	if err != nil {
 		http.Error(w, "Не удалось загрузить изменения", http.StatusInternalServerError)
 		return
-	}
-	hasMore := len(items) > limit
-	if hasMore {
-		items = items[:limit]
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	workJSON(w, map[string]interface{}{"items": items, "has_more": hasMore})

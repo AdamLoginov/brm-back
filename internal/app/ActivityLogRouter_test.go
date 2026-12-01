@@ -16,6 +16,7 @@ import (
 	"project/internal/database"
 	"project/internal/handlers"
 	"project/internal/models"
+	"project/internal/service"
 )
 
 func TestActivityLogRoutes(t *testing.T) {
@@ -60,8 +61,8 @@ func TestActivityLogRoutes(t *testing.T) {
 	}
 	request("DELETE", category+"/1", "", "author", 204)
 	type page struct {
-		Items   []models.ActivityLog `json:"items"`
-		HasMore bool                 `json:"has_more"`
+		Items   []service.ActivityEntry `json:"items"`
+		HasMore bool                    `json:"has_more"`
 	}
 	getPage := func(path string) page {
 		t.Helper()
@@ -73,7 +74,7 @@ func TestActivityLogRoutes(t *testing.T) {
 		return result
 	}
 	first := getPage("/api/activity-log?limit=2")
-	if len(first.Items) != 2 || !first.HasMore || first.Items[0].Action != "delete" || first.Items[0].UserID != 11 ||
+	if len(first.Items) != 2 || !first.HasMore || first.Items[0].Action != "delete" || !first.Items[0].HasDetails ||
 		first.Items[0].UserLogin != "author" || first.Items[0].CreatedAt.IsZero() || first.Items[0].Object == "" ||
 		first.Items[1].Action != "update" || first.Items[1].UserLogin != "reader" {
 		t.Fatalf("unexpected first page: %+v", first)
@@ -111,19 +112,29 @@ func TestActivityLogRoutes(t *testing.T) {
 			t.Fatalf("unexpected %s details: %+v; expected field %+v", action, item, field)
 		}
 	}
-	oldName, newName, categoryNumber := "Материалы", "Склад", "1"
+	oldName, newName := "Материалы", "Склад"
 	createURL, updateURL, deleteURL := changeURL(next.Items[0].ID), changeURL(first.Items[1].ID), changeURL(first.Items[0].ID)
-	checkSingle(getChanges(createURL), "create", "Категория расходов № 1 · Материалы", models.ActivityFieldChange{Label: "Наименование", After: &oldName}, false)
-	checkSingle(getChanges(updateURL), "update", "Категория расходов № 1 · Склад", models.ActivityFieldChange{Label: "Наименование", Before: &oldName, After: &newName}, false)
+	if first.Items[1].Preview == nil || first.Items[1].HasDetails {
+		t.Fatal("единичное изменение должно быть видно прямо в списке")
+	}
+	createItem, updateItem := next.Items[0].Object, first.Items[1].Object
+	if !strings.Contains(createItem, oldName) || !strings.Contains(updateItem, newName) || strings.Contains(updateItem, "№ 1") {
+		t.Fatalf("unexpected public captions: %q, %q", createItem, updateItem)
+	}
+	checkSingle(getChanges(createURL), "create", createItem, models.ActivityFieldChange{Label: "Наименование", After: &oldName}, false)
+	checkSingle(getChanges(updateURL), "update", updateItem, models.ActivityFieldChange{Label: "Наименование", Before: &oldName, After: &newName}, false)
 	deleted := getChanges(deleteURL + "?limit=1")
-	checkSingle(deleted, "update", "Расход № 1 · Ремонт", models.ActivityFieldChange{Label: "Категория №", Before: &categoryNumber}, true)
+	if len(deleted.Items) == 0 || !strings.Contains(deleted.Items[0].Object, "Ремонт") {
+		t.Fatalf("expected related expense: %+v", deleted)
+	}
+	checkSingle(deleted, "update", deleted.Items[0].Object, models.ActivityFieldChange{Label: "Категория", Before: &newName}, true)
 	after := strconv.FormatUint(uint64(deleted.Items[0].ID), 10)
-	checkSingle(getChanges(deleteURL+"?limit=1&after="+after), "delete", "Категория расходов № 1 · Склад", models.ActivityFieldChange{Label: "Наименование", Before: &newName}, false)
+	checkSingle(getChanges(deleteURL+"?limit=1&after="+after), "delete", updateItem, models.ActivityFieldChange{Label: "Наименование", Before: &newName}, false)
 	request("GET", createURL, "", "", 401)
 	request("GET", createURL+"?limit=0", "", "reader", 400)
 	request("GET", createURL+"?after=bad", "", "reader", 400)
 
-	legacy := models.ActivityLog{UserLogin: "author", UserID: 11, Action: "create", Object: "Старая запись"}
+	legacy := models.ActivityLog{UserLogin: "author", UserID: 11, Action: "create", Object: "Карточка сотрудника"}
 	if err := db.Create(&legacy).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -134,10 +145,49 @@ func TestActivityLogRoutes(t *testing.T) {
 	request("POST", "/api/users/create", `{"login":"sample","password":"test-only-secret"}`, "author", 200)
 	request("POST", "/api/users/update/1", `{"login":"sample","password":"updated-test-secret"}`, "author", 200)
 	events := getPage("/api/activity-log?limit=2")
-	if len(events.Items) != 2 || events.Items[0].Action != "update" || events.Items[1].Action != "create" {
+	if len(events.Items) != 2 || events.Items[0].Action != "create" || events.Items[1].ID != legacy.ID || events.Items[1].HasDetails {
 		t.Fatalf("unexpected user events: %+v", events)
 	}
-	checkSingle(getChanges(changeURL(events.Items[0].ID)), "update", "Пользователь № 1 · sample", models.ActivityFieldChange{Label: "Пароль", Hidden: true}, false)
+	var passwordEvent models.ActivityLog
+	if err := db.Last(&passwordEvent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if changes := getChanges(changeURL(passwordEvent.ID)); len(changes.Items) != 0 || changes.HasMore {
+		t.Fatal("журнал раскрыл служебное изменение")
+	}
+	// новый код chat: даже в старом массовом событии публичная правка попадает на первую страницу.
+	event := models.ActivityLog{UserLogin: "author", UserID: 11, Action: "update", Object: "Карточка сотрудника № 738"}
+	if err := db.Create(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	caption := "Карточка сотрудника № 738 · Иванов Иван"
+	rows := make([]models.ActivityChange, 0, 76)
+	rawID := "4857071"
+	for i := 0; i < 75; i++ {
+		rows = append(rows, models.ActivityChange{ActivityLogID: event.ID, Object: caption, Action: "update",
+			Fields: []models.ActivityFieldChange{{Label: "Договор №", Before: &rawID}}})
+	}
+	beforeRate, afterRate := "3000", "3500"
+	rows = append(rows, models.ActivityChange{ActivityLogID: event.ID, Object: caption, Action: "update",
+		Fields: []models.ActivityFieldChange{{Label: "Договор №", Before: &rawID}, {Label: "Ставка за смену, ₽", Before: &beforeRate, After: &afterRate}}})
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	list := getPage("/api/activity-log?limit=1")
+	if len(list.Items) != 1 || list.Items[0].ID != event.ID || list.Items[0].Preview == nil || list.Items[0].HasDetails ||
+		!strings.Contains(list.Items[0].Object, "Иванов") || len(list.Items[0].Preview.Fields) != 1 {
+		t.Fatalf("unexpected salary preview: %+v", list)
+	}
+	details := getChanges(changeURL(event.ID) + "?limit=1")
+	if len(details.Items) != 1 || details.HasMore || !reflect.DeepEqual(list.Items[0].Preview, &details.Items[0]) {
+		t.Fatalf("unexpected salary details: %+v", details)
+	}
+	for _, path := range []string{"/api/activity-log?limit=1", changeURL(event.ID)} {
+		body := request("GET", path, "", "reader", 200).Body.String()
+		if strings.Contains(body, rawID) || strings.Contains(body, "№ 738") {
+			t.Fatalf("служебный идентификатор попал в %s", path)
+		}
+	}
 	// --------- конец нового кода chat
 }
 
