@@ -25,6 +25,9 @@ func InitDB() {
 	if err := migrateEmployeeAlimony(DB); err != nil {
 		panic(err)
 	}
+	if err := DB.AutoMigrate(&models.ActivityLog{}); err != nil { // новый код chat: таблица журнала нужна до начала обработки запросов
+		panic(err)
+	}
 	DB.AutoMigrate(
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
 		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat

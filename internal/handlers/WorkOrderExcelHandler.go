@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"project/internal/database"
+	"project/internal/middleware" // новый код chat: неприменённый импорт не попадает в журнал
 	"project/internal/service"
 )
 
@@ -46,6 +47,9 @@ func WorkOrderExcelHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		workError(w, err)
 		return
+	}
+	if !report.Applied { // новый код chat
+		middleware.SkipActivityLog(w)
 	}
 	workJSON(w, report)
 }

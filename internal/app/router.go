@@ -8,6 +8,7 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/activity-log", middleware.AuthMiddleware(handlers.ActivityLogHandler)) // новый код chat: журнал для вошедших пользователей
 	mux.HandleFunc("GET /api/dashboard", middleware.AuthMiddleware(handlers.DashboardHandler)) // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/timesheet/excel", middleware.AuthMiddleware(handlers.WorkOrderTimesheetExcelHandler)) // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/blocks/{blockId}/statement", middleware.AuthMiddleware(handlers.WorkOrderPositionExcelHandler))       // новый код chat

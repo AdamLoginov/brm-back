@@ -39,6 +39,11 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 		if claims, ok := token.Claims.(jwt.MapClaims); ok {
 			if id, valid := claims["user_id"].(float64); valid && id > 0 && id == float64(uint(id)) {
 				r = r.WithContext(context.WithValue(r.Context(), authUserKey{}, uint(id)))
+				// --------- новый код chat: журнал использует автора проверенного токена.
+				login, _ := claims["login"].(string)
+				serveWithActivityLog(w, r, next, uint(id), login)
+				return
+				// --------- конец нового кода chat
 			}
 		}
 		next(w, r)
