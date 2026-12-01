@@ -264,9 +264,22 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if id != 0 && row.BlockID != input.BlockID {
-				if err := used(&models.WorkOrderTask{}, "position_id = ?", id); err != nil {
+				// --------- новый код chat: перенос позиции и всех её работ в одной транзакции.
+				shiftIDs := tx.Model(&models.WorkOrderTask{}).Select("shift_id").Where("position_id = ?", id)
+				var incompatible int64
+				if err := tx.Model(&models.WorkOrderShift{}).Where("id IN (?) AND (workshop_id <> ? OR agreement_id <> ?)", shiftIDs, block.WorkshopID, agreementID).Count(&incompatible).Error; err != nil {
 					return err
 				}
+				if incompatible > 0 {
+					return errors.New("У позиции есть работы в другом цехе. Выберите блок того же цеха, что и смены этих работ")
+				}
+				if err := tx.Model(&models.WorkOrderShift{}).Where("id IN (?)", shiftIDs).UpdateColumn("version", gorm.Expr("version + 1")).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&models.WorkOrderTask{}).Where("position_id = ?", id).Update("block_id", block.ID).Error; err != nil {
+					return err
+				}
+				// --------- конец нового кода chat
 			}
 			row.BlockID = input.BlockID
 			row.Name = input.Name

@@ -94,6 +94,55 @@ func TestWorkReferences(t *testing.T) {
 	}
 	// --------- конец нового кода chat
 
+	// --------- новый код chat: перенос сохраняет связи работ и обновляет версию смены.
+	t.Run("move position with existing work", func(t *testing.T) {
+		shift := models.WorkOrderShift{AgreementID: a.ID, WorkshopID: shop.ID, Number: 1, Version: 7}
+		if err := db.Create(&shift).Error; err != nil {
+			t.Fatal(err)
+		}
+		tasks := []models.WorkOrderTask{
+			{ShiftID: shift.ID, PositionID: position.ID, BlockID: block.ID},
+			{ShiftID: shift.ID, PositionID: position.ID}, // старая запись без собственного block_id
+			{ShiftID: shift.ID, BlockID: block.ID},
+		}
+		if err := db.Create(&tasks).Error; err != nil {
+			t.Fatal(err)
+		}
+		move := func(blockID uint, number string) int {
+			return call("PATCH", "positions", a.ID, position.ID, `{"name":"Тест","number":"`+number+`","block_id":`+strconv.Itoa(int(blockID))+`}`)
+		}
+		foreignShopBlock := models.AgreementWorkBlock{AgreementID: a.ID, WorkshopID: otherShop.ID, Name: "Другой цех", NameKey: "другой"}
+		if err := db.Create(&foreignShopBlock).Error; err != nil {
+			t.Fatal(err)
+		}
+		if code := move(foreignShopBlock.ID, position.Number); code != 400 {
+			t.Fatalf("cross-workshop move: %d", code)
+		}
+		duplicate := models.AgreementWorkPosition{AgreementID: a.ID, BlockID: directBlock.ID, Number: "20"}
+		if err := db.Create(&duplicate).Error; err != nil {
+			t.Fatal(err)
+		}
+		if code := move(directBlock.ID, duplicate.Number); code != 409 {
+			t.Fatalf("duplicate position: %d", code)
+		}
+		if code := move(directBlock.ID, position.Number); code != 200 {
+			t.Fatalf("move position: %d", code)
+		}
+		for i, want := range []uint{directBlock.ID, directBlock.ID, block.ID} {
+			var saved models.WorkOrderTask
+			if err := db.First(&saved, tasks[i].ID).Error; err != nil || saved.BlockID != want || saved.PositionID != tasks[i].PositionID {
+				t.Fatalf("task %d: %+v, %v", i, saved, err)
+			}
+		}
+		if err := db.First(&position, position.ID).Error; err != nil || position.BlockID != directBlock.ID {
+			t.Fatalf("position not moved: %+v, %v", position, err)
+		}
+		if err := db.First(&shift, shift.ID).Error; err != nil || shift.Version != 8 {
+			t.Fatalf("shift version: %d, %v", shift.Version, err)
+		}
+	})
+	// --------- конец нового кода chat
+
 	// --------- новый код chat: запись подписантов и выдача из справочника после повторного чтения БД
 	t.Run("workshop statement signers", func(t *testing.T) {
 		readShop := func(id uint) models.AgreementWorkshop {
