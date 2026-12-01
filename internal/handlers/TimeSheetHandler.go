@@ -80,7 +80,7 @@ func CreateTimeSheetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := service.ChangeTimeSheetEntries(database.DB, timeSheet, "create"); err != nil { // новый код chat: отметки и штрафы в транзакции
+	if err := service.ChangeTimeSheetEntries(database.ForRequest(r), timeSheet, "create"); err != nil { // новый код chat: отметки и штрафы в транзакции
 		msg := "[Error] Ошибка при записи данных в базу"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -101,7 +101,7 @@ func UpdateTimeSheetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- новый код chat: смена отметок и удаление / создание штрафов вместе
-	if err := service.ChangeTimeSheetEntries(database.DB, timeSheets, "update"); err != nil {
+	if err := service.ChangeTimeSheetEntries(database.ForRequest(r), timeSheets, "update"); err != nil {
 		log.Println(err)
 		http.Error(w, "Не удалось обновить табель и штрафы", http.StatusBadRequest)
 		return
@@ -123,7 +123,7 @@ func DeleteTimeSheetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// --------- новый код chat: очистка ячеек удаляет связанные штрафы любого статуса
-	if err := service.ChangeTimeSheetEntries(database.DB, timeSheets, "delete"); err != nil {
+	if err := service.ChangeTimeSheetEntries(database.ForRequest(r), timeSheets, "delete"); err != nil {
 		log.Println(err)
 		http.Error(w, "Не удалось удалить отметки и штрафы", http.StatusBadRequest)
 		return

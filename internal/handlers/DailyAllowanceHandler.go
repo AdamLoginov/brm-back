@@ -78,7 +78,7 @@ func DailyAllowanceListHandler(w http.ResponseWriter, r *http.Request) {
 		dailyAllowanceResponse(w, nil, service.ErrDailyAllowanceInput)
 		return
 	}
-	err = service.SaveDailyAllowanceList(database.DB, agreementID, input.MonthID, input.EnabledIDs)
+	err = service.SaveDailyAllowanceList(database.ForRequest(r), agreementID, input.MonthID, input.EnabledIDs)
 	dailyAllowanceResponse(w, map[string]bool{"saved": err == nil}, err)
 }
 
@@ -90,7 +90,7 @@ func DailyAllowancePaymentDateHandler(w http.ResponseWriter, r *http.Request) {
 		dailyAllowanceResponse(w, nil, err)
 		return
 	}
-	count, err := service.DeleteDailyAllowancePaymentsByDate(database.DB, agreementID, r.PathValue("date"))
+	count, err := service.DeleteDailyAllowancePaymentsByDate(database.ForRequest(r), agreementID, r.PathValue("date"))
 	dailyAllowanceResponse(w, map[string]int64{"deleted_count": count}, err)
 }
 
@@ -113,21 +113,21 @@ func DailyAllowancePaymentHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch r.Method {
 	case http.MethodGet:
-		result, err = service.GetDailyAllowancePayments(database.DB, agreementID)
+		result, err = service.GetDailyAllowancePayments(database.ForRequest(r), agreementID)
 	case http.MethodPost:
 		var input service.DailyAllowanceBatchInput
 		if !decodeDailyAllowance(w, r, &input) {
 			return
 		}
-		result, err = service.CreateDailyAllowancePayments(database.DB, agreementID, input)
+		result, err = service.CreateDailyAllowancePayments(database.ForRequest(r), agreementID, input)
 	case http.MethodPut:
 		var input service.DailyAllowancePaymentUpdate
 		if !decodeDailyAllowance(w, r, &input) {
 			return
 		}
-		result, err = service.UpdateDailyAllowancePayment(database.DB, agreementID, paymentID, input)
+		result, err = service.UpdateDailyAllowancePayment(database.ForRequest(r), agreementID, paymentID, input)
 	case http.MethodDelete:
-		err = service.DeleteDailyAllowancePayment(database.DB, agreementID, paymentID)
+		err = service.DeleteDailyAllowancePayment(database.ForRequest(r), agreementID, paymentID)
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

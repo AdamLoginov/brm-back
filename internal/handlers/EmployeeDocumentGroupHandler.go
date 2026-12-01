@@ -56,7 +56,7 @@ func saveEmployeeDocumentGroupOrder(tx *gorm.DB, rows []models.EmployeeDocumentG
 func EmployeeDocumentGroupsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		rows := []models.EmployeeDocumentGroup{}
-		if err := database.DB.Order("priority, name").Find(&rows).Error; err != nil {
+		if err := database.ForRequest(r).Order("priority, name").Find(&rows).Error; err != nil {
 			http.Error(w, "Не удалось загрузить надкатегории", 500)
 			return
 		}
@@ -73,7 +73,7 @@ func EmployeeDocumentGroupsHandler(w http.ResponseWriter, r *http.Request) {
 	employeeDocumentGroupOrderMutex.Lock()
 	defer employeeDocumentGroupOrderMutex.Unlock()
 	if r.Method == http.MethodDelete {
-		err = database.DB.Transaction(func(tx *gorm.DB) error {
+		err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 			var group models.EmployeeDocumentGroup
 			if err := tx.First(&group, id).Error; err != nil {
 				return err
@@ -101,7 +101,7 @@ func EmployeeDocumentGroupsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		group := models.EmployeeDocumentGroup{Name: strings.TrimSpace(input.Name), Priority: input.Priority}
-		err = database.DB.Transaction(func(tx *gorm.DB) error {
+		err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 			// новый код chat: убираем перемещаемую группу и вставляем на выбранную позицию
 			var rows []models.EmployeeDocumentGroup
 			if err := tx.Order("priority, id").Find(&rows).Error; err != nil {
@@ -161,7 +161,7 @@ func UpdateEmployeeDocumentCategoryGroupHandler(w http.ResponseWriter, r *http.R
 		return
 	}
 	var category models.CategoryEmployeeDocument
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&category, id).Error; err != nil {
 			return err
 		}

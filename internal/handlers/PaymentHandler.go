@@ -34,7 +34,7 @@ func CreatePaymentHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+	if err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&payment).Error; err != nil {
 			log.Println("[Error PH-2]:")
 			return err

@@ -17,7 +17,7 @@ import (
 
 var employeeProfileMutex sync.Mutex
 
-func saveEmployeeProfile(employee *models.EmployeeCard, id string) error {
+func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) error {
 	// новый код chat: реквизиты приказа необязательны и сохраняются независимо от официального статуса
 	employee.EmploymentOrderNumber = strings.TrimSpace(employee.EmploymentOrderNumber)
 	employee.EmploymentOrderDate = strings.TrimSpace(employee.EmploymentOrderDate)
@@ -43,7 +43,7 @@ func saveEmployeeProfile(employee *models.EmployeeCard, id string) error {
 	defer service.FileStorageMutex.Unlock()
 	batch := &service.FileStorageBatch{}
 	defer batch.Close()
-	err := database.DB.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		// --------- новый код chat: уволенный сотрудник не закреплён за договором
 		if employee.Status {
 			employee.AgreementID = 0
@@ -161,13 +161,13 @@ func SaveEmployeeSpecialization(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректный идентификатор", 400)
 			return
 		}
-		if database.DB.First(&item, key).Error != nil {
+		if database.ForRequest(r).First(&item, key).Error != nil {
 			http.Error(w, "Специализация не найдена", 404)
 			return
 		}
 	}
 	var all []models.EmployeeSpecialization
-	if database.DB.Find(&all).Error != nil {
+	if database.ForRequest(r).Find(&all).Error != nil {
 		http.Error(w, "Не удалось проверить справочник", 500)
 		return
 	}
@@ -178,7 +178,7 @@ func SaveEmployeeSpecialization(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	item.Name = input.Name
-	if database.DB.Save(&item).Error != nil {
+	if database.ForRequest(r).Save(&item).Error != nil {
 		http.Error(w, "Не удалось сохранить специализацию", 500)
 		return
 	}
@@ -195,7 +195,7 @@ func DeleteEmployeeSpecialization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var count int64
-	if database.DB.Table("employee_card_specializations").Where("employee_specialization_id = ?", key).Count(&count).Error != nil {
+	if database.ForRequest(r).Table("employee_card_specializations").Where("employee_specialization_id = ?", key).Count(&count).Error != nil {
 		http.Error(w, "Не удалось проверить использование", 500)
 		return
 	}
@@ -203,7 +203,7 @@ func DeleteEmployeeSpecialization(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Специализация назначена сотрудникам. Сначала снимите её в карточках.", 409)
 		return
 	}
-	result := database.DB.Delete(&models.EmployeeSpecialization{}, key)
+	result := database.ForRequest(r).Delete(&models.EmployeeSpecialization{}, key)
 	if result.Error != nil {
 		http.Error(w, "Не удалось удалить специализацию", 500)
 		return

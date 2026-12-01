@@ -125,7 +125,7 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 	employeeProfileMutex.Lock()
 	defer employeeProfileMutex.Unlock()
 	var row models.Ppe
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if id != 0 {
 			if err := tx.First(&row, id).Error; err != nil {
 				return err
@@ -157,7 +157,7 @@ func DeletePpe(w http.ResponseWriter, r *http.Request) {
 	}
 	employeeProfileMutex.Lock()
 	defer employeeProfileMutex.Unlock()
-	result := database.DB.Delete(&models.Ppe{}, id)
+	result := database.ForRequest(r).Delete(&models.Ppe{}, id)
 	err = result.Error
 	if err == nil && result.RowsAffected == 0 {
 		err = gorm.ErrRecordNotFound

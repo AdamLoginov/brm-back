@@ -48,13 +48,13 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Where("id IN ?", input.CategoryId).Find(&category).Error; err != nil {
+	if err := database.ForRequest(r).Where("id IN ?", input.CategoryId).Find(&category).Error; err != nil {
 		log.Println("[ERROR] Ошибка при поиске категорий")
 		http.Error(w, "[ERROR] Ошибка при поиске категорий", http.StatusBadRequest)
 		return
 	}
 
-	if err := database.DB.Create(&models.Suplers{
+	if err := database.ForRequest(r).Create(&models.Suplers{
 		Name:              input.Name,
 		Link:              input.Link,
 		CategorySuppliers: category,
@@ -77,7 +77,7 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 // 		Email          string `json:"email"`
 // 	}
 
-// 	if err := database.DB.First(&supler, idSupler).Error; err != nil {
+// 	if err := database.ForRequest(r).First(&supler, idSupler).Error; err != nil {
 // 		http.Error(w, "Не удалось найти поставщика", http.StatusInternalServerError)
 // 		return
 // 	}
@@ -87,7 +87,7 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 // 		return
 // 	}
 
-// 	if err := database.DB.Model(&supler).Updates(models.Suplers{
+// 	if err := database.ForRequest(r).Model(&supler).Updates(models.Suplers{
 // 		Name:           input.Name,
 // 		Specialization: input.Specialization,
 // 		Email:          input.Email,
@@ -102,7 +102,7 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 
 func DeleteSupplierHandler(w http.ResponseWriter, r *http.Request) {
 	var idSupler = r.PathValue("id")
-	if err := database.DB.Delete(&models.Suplers{}, idSupler).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.Suplers{}, idSupler).Error; err != nil {
 		http.Error(w, "Не удалось удалить сотрудника", http.StatusInternalServerError)
 		return
 	}
@@ -134,7 +134,7 @@ func CreateCategorySupplierHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Create(&category).Error; err != nil {
+	if err := database.ForRequest(r).Create(&category).Error; err != nil {
 		log.Println("[ERROR Ошибка при сохранени данных категории]")
 		http.Error(w, "Ошибка при сохранени данных категории", http.StatusBadRequest)
 		return
@@ -147,7 +147,7 @@ func CreateCategorySupplierHandler(w http.ResponseWriter, r *http.Request) {
 func DeleteCategorySupplierHandler(w http.ResponseWriter, r *http.Request) {
 	var categoryId = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.CategorySuppliers{}, categoryId).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.CategorySuppliers{}, categoryId).Error; err != nil {
 		log.Println("[ERROR] Ошибка при удалении категории")
 		http.Error(w, "Ошибка при удалении категории", http.StatusBadRequest)
 		return

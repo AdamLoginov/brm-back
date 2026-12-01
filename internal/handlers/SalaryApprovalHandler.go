@@ -48,7 +48,7 @@ func SalaryApprovalHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.ActorID = middleware.CurrentUserID(r) // новый код chat: доверяем только контексту авторизации
-		result, err := service.ApproveSalary(database.DB, uint(agreementID), uint(monthID), input)
+		result, err := service.ApproveSalary(database.ForRequest(r), uint(agreementID), uint(monthID), input)
 		salaryApprovalResponse(w, result, err)
 	} else if r.Method == http.MethodDelete {
 		var input struct {
@@ -58,7 +58,7 @@ func SalaryApprovalHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Укажите согласование", 400)
 			return
 		}
-		err := service.CancelSalaryApproval(database.DB, uint(agreementID), uint(monthID), input.ApprovalID)
+		err := service.CancelSalaryApproval(database.ForRequest(r), uint(agreementID), uint(monthID), input.ApprovalID)
 		salaryApprovalResponse(w, map[string]bool{"cancelled": err == nil}, err)
 	} else {
 		http.Error(w, "Метод не поддерживается", 405)

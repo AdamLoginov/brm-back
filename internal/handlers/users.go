@@ -58,7 +58,7 @@ func CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	user.Password = string(hash)
 	user.LastActiveAt = nil // новый код chat: время посещения нельзя назначить при создании пользователя
-	if err := database.DB.Create(&user).Error; err != nil {
+	if err := database.ForRequest(r).Create(&user).Error; err != nil {
 		log.Println("[ERROR] Ошибка при создании пользователя")
 		http.Error(w, "Ошибка при создании пользователя", http.StatusBadRequest)
 		return
@@ -89,7 +89,7 @@ func UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 		user.Password = string(hash)
 		fields = append(fields, "Password")
 	}
-	if err := database.DB.Model(&models.User{}).Where("id = ?", userId).Select(fields).Updates(user).Error; err != nil {
+	if err := database.ForRequest(r).Model(&models.User{}).Where("id = ?", userId).Select(fields).Updates(user).Error; err != nil {
 		msg := "[Error] Ошибка записи данных в базу"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -103,7 +103,7 @@ func UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 func DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 	var userId = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.User{}, userId).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.User{}, userId).Error; err != nil {
 		log.Println("[ERROR] Ошибка при удалении данных")
 		http.Error(w, "Ошибк при удалении данных", http.StatusBadRequest)
 		return

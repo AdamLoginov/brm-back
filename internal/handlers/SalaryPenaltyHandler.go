@@ -30,7 +30,7 @@ func SalaryPenaltyHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch r.Method {
 	case http.MethodGet:
-		result, err = service.GetSalaryPenalties(database.DB, uint(agreementID))
+		result, err = service.GetSalaryPenalties(database.ForRequest(r), uint(agreementID))
 	// --------- новый код chat: отдельный запрос изменения статуса
 	case http.MethodPatch:
 		var input struct {
@@ -42,7 +42,7 @@ func SalaryPenaltyHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные статуса штрафа", 400)
 			return
 		}
-		result, err = service.ChangeSalaryPenaltyStatus(database.DB, uint(agreementID), uint(penaltyID), input.Status)
+		result, err = service.ChangeSalaryPenaltyStatus(database.ForRequest(r), uint(agreementID), uint(penaltyID), input.Status)
 	// --------- конец нового кода chat
 	case http.MethodPost:
 		var input service.SalaryPenaltyInput
@@ -56,9 +56,9 @@ func SalaryPenaltyHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные штрафа", 400)
 			return
 		}
-		result, err = service.SaveSalaryPenalty(database.DB, uint(agreementID), uint(penaltyID), input)
+		result, err = service.SaveSalaryPenalty(database.ForRequest(r), uint(agreementID), uint(penaltyID), input)
 	case http.MethodDelete:
-		err = service.DeleteSalaryPenalty(database.DB, uint(agreementID), uint(penaltyID))
+		err = service.DeleteSalaryPenalty(database.ForRequest(r), uint(agreementID), uint(penaltyID))
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

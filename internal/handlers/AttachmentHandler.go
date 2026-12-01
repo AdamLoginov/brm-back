@@ -12,13 +12,13 @@ func DownloadAttachmenthandler(w http.ResponseWriter, r *http.Request) {
 	var attachment models.Attachment
 	var idAttachment = r.PathValue("id")
 
-	if err := database.DB.First(&attachment, idAttachment).Error; err != nil {
+	if err := database.ForRequest(r).First(&attachment, idAttachment).Error; err != nil {
 		http.Error(w, "Ошибка при поиске файла в БД", http.StatusInternalServerError)
 		return
 	}
 
 	// --------- новый код chat: единое хранилище и совместимость
-	filePath, err := service.FileLocation(database.DB, attachment.StoredFileID, attachment.FilePath)
+	filePath, err := service.FileLocation(database.ForRequest(r), attachment.StoredFileID, attachment.FilePath)
 	if err != nil {
 		http.Error(w, "Не удалось найти файл", 404)
 		return

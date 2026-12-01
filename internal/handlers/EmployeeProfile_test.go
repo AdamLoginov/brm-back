@@ -70,7 +70,7 @@ func TestEmployeeProfileAPI(t *testing.T) {
 	}
 	// Несуществующий справочник не должен частично сохранить карточку.
 	input := models.EmployeeCard{Name: "Не сохранять", SpecializationIDs: []uint{999999}}
-	if err := saveEmployeeProfile(&input, eid); err == nil {
+	if err := saveEmployeeProfile(db, &input, eid); err == nil {
 		t.Fatal("invalid specialization accepted")
 	}
 	var unchanged models.EmployeeCard

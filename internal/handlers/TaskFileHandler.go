@@ -81,9 +81,9 @@ func saveTaskRequest(w http.ResponseWriter, r *http.Request, actor uint, update 
 	var task models.Task
 	var err error
 	if update {
-		task, err = service.UpdateTaskWithNotifications(database.DB, actor, input, false, changes...)
+		task, err = service.UpdateTaskWithNotifications(database.ForRequest(r), actor, input, false, changes...)
 	} else {
-		task, err = service.CreateTaskWithNotifications(database.DB, actor, input, changes...)
+		task, err = service.CreateTaskWithNotifications(database.ForRequest(r), actor, input, changes...)
 	}
 	if err == nil {
 		batch.Commit()

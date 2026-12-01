@@ -22,7 +22,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && id == 0 {
-		rows, err := service.LoadWarehouse(database.DB, a)
+		rows, err := service.LoadWarehouse(database.ForRequest(r), a)
 		if err != nil {
 			workError(w, err)
 			return
@@ -32,7 +32,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var material models.WarehouseMaterial
 	if id != 0 {
-		if err := database.DB.Where("id = ? AND agreement_id = ?", id, a).First(&material).Error; err != nil {
+		if err := database.ForRequest(r).Where("id = ? AND agreement_id = ?", id, a).First(&material).Error; err != nil {
 			workError(w, err)
 			return
 		}
@@ -40,7 +40,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
 		var receipts = []models.WarehouseReceipt{}
 		var usages []service.WarehouseUsage
-		err := database.DB.Transaction(func(tx *gorm.DB) error {
+		err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 			if err := tx.Where("material_id = ?", id).Order("date DESC, id DESC").Find(&receipts).Error; err != nil {
 				return err
 			}
@@ -65,7 +65,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		if !workDecode(w, r, &input) {
 			return
 		}
-		if err := service.SaveWarehouseReceipt(database.DB, a, id, receiptID, input, r.Method == "DELETE"); err != nil {
+		if err := service.SaveWarehouseReceipt(database.ForRequest(r), a, id, receiptID, input, r.Method == "DELETE"); err != nil {
 			workError(w, err)
 			return
 		}
@@ -77,7 +77,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Не указан материал", 400)
 			return
 		}
-		if err := service.DeleteWarehouseMaterial(database.DB, a, id); err != nil {
+		if err := service.DeleteWarehouseMaterial(database.ForRequest(r), a, id); err != nil {
 			workError(w, err)
 			return
 		}
@@ -99,7 +99,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- конец нового кода chat
-	err := service.WorkTransaction(database.DB, a, func(tx *gorm.DB) error {
+	err := service.WorkTransaction(database.ForRequest(r), a, func(tx *gorm.DB) error {
 		if id != 0 {
 			if err := tx.Where("id = ? AND agreement_id = ?", id, a).First(&material).Error; err != nil {
 				return err

@@ -32,7 +32,7 @@ func SalaryPaymentDraftHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Некорректные данные запроса", 400)
 		return
 	}
-	result, err := service.SaveSalaryPaymentDraft(database.DB, a, m, input)
+	result, err := service.SaveSalaryPaymentDraft(database.ForRequest(r), a, m, input)
 	salaryApprovalResponse(w, result, err)
 }
 func SalaryEmployeeApprovalHandler(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +46,7 @@ func SalaryEmployeeApprovalHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.ActorID = middleware.CurrentUserID(r) // новый код chat
-	result, err := service.ApplySalaryEmployeeApprovals(database.DB, a, m, input)
+	result, err := service.ApplySalaryEmployeeApprovals(database.ForRequest(r), a, m, input)
 	salaryApprovalResponse(w, result, err)
 }
 

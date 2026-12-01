@@ -25,7 +25,7 @@ func TestActivityLogSuccessfulAction(t *testing.T) {
 		conn, _ := db.DB()
 		conn.Close()
 	})
-	if err := db.AutoMigrate(&models.ActivityLog{}); err != nil {
+	if err := db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}); err != nil { // новый код chat
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

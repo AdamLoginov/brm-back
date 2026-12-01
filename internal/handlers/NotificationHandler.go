@@ -68,7 +68,7 @@ func ReadNotificationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Некорректное уведомление", 400)
 		return
 	}
-	err = service.ReadNotifications(database.DB, userID, uint(id), false)
+	err = service.ReadNotifications(database.ForRequest(r), userID, uint(id), false)
 	notificationResponse(w, map[string]bool{"read": err == nil}, err)
 }
 func ReadAllNotificationsHandler(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +76,7 @@ func ReadAllNotificationsHandler(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	err := service.ReadNotifications(database.DB, id, 0, true)
+	err := service.ReadNotifications(database.ForRequest(r), id, 0, true)
 	notificationResponse(w, map[string]bool{"read": err == nil}, err)
 }
 

@@ -47,7 +47,7 @@ func SaveExpenseCategory(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректная категория", 400)
 			return
 		}
-		if err := database.DB.First(&category, id).Error; err != nil {
+		if err := database.ForRequest(r).First(&category, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				http.Error(w, "Категория не найдена", 404)
 			} else {
@@ -59,9 +59,9 @@ func SaveExpenseCategory(w http.ResponseWriter, r *http.Request) {
 	category.Name, category.NameKey = name, strings.ToLower(name)
 	var err error
 	if category.ID == 0 {
-		err = database.DB.Create(&category).Error
+		err = database.ForRequest(r).Create(&category).Error
 	} else {
-		result := database.DB.Model(&models.ExpenseCategory{}).Where("id = ?", category.ID).Updates(map[string]interface{}{"name": category.Name, "name_key": category.NameKey})
+		result := database.ForRequest(r).Model(&models.ExpenseCategory{}).Where("id = ?", category.ID).Updates(map[string]interface{}{"name": category.Name, "name_key": category.NameKey})
 		err = result.Error
 		if err == nil && result.RowsAffected == 0 {
 			http.Error(w, "Категория не найдена", 404)
@@ -86,7 +86,7 @@ func DeleteExpenseCategory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Некорректная категория", 400)
 		return
 	}
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		var category models.ExpenseCategory
 		if err := tx.First(&category, id).Error; err != nil {
 			return err

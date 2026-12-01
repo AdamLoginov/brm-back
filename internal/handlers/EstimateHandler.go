@@ -45,7 +45,7 @@ func GetEstimateHandler(w http.ResponseWriter, r *http.Request) {
 func DeleteArgeementEstimateHandler(w http.ResponseWriter, r *http.Request) {
 	var estimateID = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.Estimate{}, estimateID).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.Estimate{}, estimateID).Error; err != nil {
 		http.Error(w, "Не удалось удалить смету", http.StatusBadRequest)
 		return
 	}
@@ -66,7 +66,7 @@ func CreateEstimateHandler(w http.ResponseWriter, r *http.Request) {
 		AgreementID: uint(idAgreementInt),
 	}
 
-	if err := database.DB.Create(&estimate).Error; err != nil {
+	if err := database.ForRequest(r).Create(&estimate).Error; err != nil {
 		http.Error(w, "Не удалось создать смету", http.StatusBadRequest)
 		return
 	}
@@ -159,7 +159,7 @@ func CreateEstimateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(materials) > 0 {
-		if err := database.DB.CreateInBatches(&materials, 100).Error; err != nil {
+		if err := database.ForRequest(r).CreateInBatches(&materials, 100).Error; err != nil {
 			log.Printf("Ошибка при сохранении: %v", err)
 		}
 	}

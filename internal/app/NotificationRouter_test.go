@@ -28,7 +28,7 @@ func TestNotificationRoutes(t *testing.T) {
 	database.DB = db
 	config.JWTKey = []byte("notification-tests")
 	t.Cleanup(func() { database.DB = oldDB; config.JWTKey = oldKey; c, _ := db.DB(); c.Close() })
-	if err = db.AutoMigrate(&models.User{}, &models.Task{}, &models.Notification{}); err != nil {
+	if err = db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}, &models.User{}, &models.Task{}, &models.Notification{}); err != nil { // новый код chat: журнал изменений
 		t.Fatal(err)
 	}
 	users := []models.User{{Login: "author"}, {Login: "receiver"}}

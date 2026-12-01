@@ -87,7 +87,7 @@ func CreateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Where("id IN ?", input.EmployeesIds).Find(&employees).Error; err != nil {
+	if err := database.ForRequest(r).Where("id IN ?", input.EmployeesIds).Find(&employees).Error; err != nil {
 		msg := "[Error] Ошибка при поиске сотрудников по ID"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -123,7 +123,7 @@ func CreateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 		Employees:   employees,
 	}
 
-	if err := database.DB.Create(&timeSheetMonth).Error; err != nil {
+	if err := database.ForRequest(r).Create(&timeSheetMonth).Error; err != nil {
 		msg := "[Error] Ошибка при записи данных в базу"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -157,14 +157,14 @@ func UpdateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Preload("Employees").First(&timeSheetMonth, input.TimeSheetMonthId).Error; err != nil { // новый код chat: настройки сохраняют полный состав
+	if err := database.ForRequest(r).Preload("Employees").First(&timeSheetMonth, input.TimeSheetMonthId).Error; err != nil { // новый код chat: настройки сохраняют полный состав
 		msg := "[Error] Ошибка при поиске табеля по ID"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
 		return // новый код chat: прервать сохранение после ошибки
 	}
 
-	if err := database.DB.Where("id IN ?", input.EmployeesIds).Find(&employees).Error; err != nil {
+	if err := database.ForRequest(r).Where("id IN ?", input.EmployeesIds).Find(&employees).Error; err != nil {
 		msg := "[Error] Ошибка при поиске сотрудников по ID"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -198,7 +198,7 @@ func UpdateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- конец нового кода chat
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&timeSheetMonth).Updates(map[string]interface{}{"month": input.Month, "year": input.Year, "shift_hours": shiftHours, "absence_penalty_kopecks": penalty, "daily_allowance_kopecks": dailyAllowance}).Error; err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func DeleteTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 	var timeSheetMonth models.TimeSheetMonth
 
 	// Находим табель
-	if err := database.DB.First(&timeSheetMonth, timeSheetMonthID).Error; err != nil {
+	if err := database.ForRequest(r).First(&timeSheetMonth, timeSheetMonthID).Error; err != nil {
 
 		msg := "[Error] Табель не найден"
 		log.Println(msg)
@@ -242,7 +242,7 @@ func DeleteTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Soft delete TimeSheets + самого TimeSheetMonth
 	// --------- новый код chat: удаление табеля и всех связанных автоматических штрафов
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+	if err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := service.DeleteTimeSheetPenalties(tx, timeSheetMonth.ID); err != nil {
 			return err
 		}

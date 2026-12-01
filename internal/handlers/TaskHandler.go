@@ -58,7 +58,7 @@ func UpdateStatusTaskHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	input := models.Task{}
 	input.ID = id
-	result, err := service.UpdateTaskWithNotifications(database.DB, actor, input, true)
+	result, err := service.UpdateTaskWithNotifications(database.ForRequest(r), actor, input, true)
 	notificationResponse(w, result, err)
 }
 func DeleteTaskHandler(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +70,7 @@ func DeleteTaskHandler(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	err := service.DeleteTaskWithNotifications(database.DB, actor, id)
+	err := service.DeleteTaskWithNotifications(database.ForRequest(r), actor, id)
 	notificationResponse(w, models.Response{Message: "Задача и связанные уведомления удалены"}, err)
 }
 

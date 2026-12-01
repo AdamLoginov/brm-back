@@ -43,7 +43,7 @@ func WorkOrderExcelHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	report, err := service.ImportWorkOrderExcel(database.DB, a, bookID, data, r.FormValue("token"), commit)
+	report, err := service.ImportWorkOrderExcel(database.ForRequest(r), a, bookID, data, r.FormValue("token"), commit)
 	if err != nil {
 		workError(w, err)
 		return

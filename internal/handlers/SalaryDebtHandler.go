@@ -30,7 +30,7 @@ func SalaryDebtHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch r.Method {
 	case http.MethodGet:
-		result, err = service.GetSalaryDebts(database.DB, uint(agreementID))
+		result, err = service.GetSalaryDebts(database.ForRequest(r), uint(agreementID))
 	case http.MethodPost:
 		var input service.SalaryDebtInput
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
@@ -43,7 +43,7 @@ func SalaryDebtHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные долга", 400)
 			return
 		}
-		result, err = service.SaveSalaryDebt(database.DB, uint(agreementID), uint(debtID), input)
+		result, err = service.SaveSalaryDebt(database.ForRequest(r), uint(agreementID), uint(debtID), input)
 		// --------- новый код chat: ручная смена статуса выплаты
 	case http.MethodPatch:
 		var input struct {
@@ -55,10 +55,10 @@ func SalaryDebtHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Укажите статус выплаты долга", 400)
 			return
 		}
-		result, err = service.SetSalaryDebtClosed(database.DB, uint(agreementID), uint(debtID), *input.IsClosed)
+		result, err = service.SetSalaryDebtClosed(database.ForRequest(r), uint(agreementID), uint(debtID), *input.IsClosed)
 	// --------- конец нового кода chat
 	case http.MethodDelete:
-		err = service.DeleteSalaryDebt(database.DB, uint(agreementID), uint(debtID))
+		err = service.DeleteSalaryDebt(database.ForRequest(r), uint(agreementID), uint(debtID))
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

@@ -7,6 +7,8 @@ import (
 	"project/internal/database"
 	"project/internal/models"
 	"strconv"
+
+	"gorm.io/gorm"
 )
 
 type activityResponse struct {
@@ -45,17 +47,24 @@ func serveWithActivityLog(w http.ResponseWriter, r *http.Request, next http.Hand
 		return
 	}
 	result := &activityResponse{ResponseWriter: w}
-	next(result, r)
-	if result.skipped || (result.status != 0 && (result.status < 200 || result.status >= 300)) {
-		return
-	}
 	if login == "" {
 		login = "Пользователь № " + strconv.FormatUint(uint64(userID), 10)
 	}
+	// --------- новый код chat: фиксируем значения на соединении конкретного запроса.
+	started := false
 	record := models.ActivityLog{UserID: userID, UserLogin: login, Action: action, Object: object}
-	if err := database.DB.Create(&record).Error; err != nil {
+	err := database.WithActivityJournal(database.DB, record, func(scoped *gorm.DB) bool {
+		started = true
+		next(result, database.WithRequestDB(r, scoped))
+		return !result.skipped && (result.status == 0 || (result.status >= 200 && result.status < 300))
+	})
+	if err != nil {
 		log.Printf("не удалось записать действие %s пользователя %d: %v", action, userID, err)
+		if !started {
+			http.Error(w, "Не удалось подготовить журнал действий", http.StatusServiceUnavailable)
+		}
 	}
+	// --------- конец нового кода chat
 }
 
 // --------- конец нового кода chat

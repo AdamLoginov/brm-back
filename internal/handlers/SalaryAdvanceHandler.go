@@ -30,7 +30,7 @@ func SalaryAdvanceHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch r.Method {
 	case http.MethodGet:
-		result, err = service.GetSalaryAdvances(database.DB, uint(agreementID))
+		result, err = service.GetSalaryAdvances(database.ForRequest(r), uint(agreementID))
 	case http.MethodPost:
 		var input service.SalaryAdvanceInput
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
@@ -43,9 +43,9 @@ func SalaryAdvanceHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные аванса", 400)
 			return
 		}
-		result, err = service.SaveSalaryAdvance(database.DB, uint(agreementID), uint(advanceID), input)
+		result, err = service.SaveSalaryAdvance(database.ForRequest(r), uint(agreementID), uint(advanceID), input)
 	case http.MethodDelete:
-		err = service.DeleteSalaryAdvance(database.DB, uint(agreementID), uint(advanceID))
+		err = service.DeleteSalaryAdvance(database.ForRequest(r), uint(agreementID), uint(advanceID))
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

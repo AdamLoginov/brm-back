@@ -30,7 +30,7 @@ func SalaryBonusHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch r.Method {
 	case http.MethodGet:
-		result, err = service.GetSalaryBonuses(database.DB, uint(agreementID))
+		result, err = service.GetSalaryBonuses(database.ForRequest(r), uint(agreementID))
 	case http.MethodPost:
 		var input service.SalaryBonusInput
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
@@ -43,7 +43,7 @@ func SalaryBonusHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные премии", 400)
 			return
 		}
-		result, err = service.SaveSalaryBonus(database.DB, uint(agreementID), uint(bonusID), input)
+		result, err = service.SaveSalaryBonus(database.ForRequest(r), uint(agreementID), uint(bonusID), input)
 		// --------- новый код chat: ручная смена статуса выплаты
 	case http.MethodPatch:
 		var input struct {
@@ -55,10 +55,10 @@ func SalaryBonusHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Укажите статус выплаты премии", 400)
 			return
 		}
-		result, err = service.SetSalaryBonusPaid(database.DB, uint(agreementID), uint(bonusID), *input.IsPaid)
+		result, err = service.SetSalaryBonusPaid(database.ForRequest(r), uint(agreementID), uint(bonusID), *input.IsPaid)
 	// --------- конец нового кода chat
 	case http.MethodDelete:
-		err = service.DeleteSalaryBonus(database.DB, uint(agreementID), uint(bonusID))
+		err = service.DeleteSalaryBonus(database.ForRequest(r), uint(agreementID), uint(bonusID))
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

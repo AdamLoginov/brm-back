@@ -40,7 +40,7 @@ func SaveConsumableCategory(w http.ResponseWriter, r *http.Request) {
 	consumableMutex.Lock()
 	defer consumableMutex.Unlock()
 	var row models.ConsumableCategory
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if id != 0 {
 			if err := tx.First(&row, id).Error; err != nil {
 				return err
@@ -69,7 +69,7 @@ func DeleteConsumableCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	consumableMutex.Lock()
 	defer consumableMutex.Unlock()
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		var row models.ConsumableCategory
 		if err := tx.First(&row, id).Error; err != nil {
 			return err

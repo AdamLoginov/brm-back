@@ -61,7 +61,7 @@ func workAgreement(w http.ResponseWriter, r *http.Request) uint {
 		return 0
 	}
 	var a models.Agreement
-	if err := database.DB.First(&a, id).Error; err != nil {
+	if err := database.ForRequest(r).First(&a, id).Error; err != nil {
 		workError(w, err)
 		return 0
 	}
@@ -104,7 +104,7 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 		blocks := []models.AgreementWorkBlock{}
 		positions := []models.AgreementWorkPosition{}
 		employees := []models.EmployeeCard{}
-		for _, q := range []*gorm.DB{database.DB.Order("name").Find(&units), database.DB.Where("agreement_id = ?", agreementID).Order("name").Find(&shops), database.DB.Where("agreement_id = ?", agreementID).Order("name").Find(&blocks), database.DB.Where("agreement_id = ?", agreementID).Order("number").Find(&positions), database.DB.Select("id", "name", "surname", "middle_name").Where("agreement_id = ?", agreementID).Find(&employees)} {
+		for _, q := range []*gorm.DB{database.ForRequest(r).Order("name").Find(&units), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&shops), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&blocks), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("number").Find(&positions), database.ForRequest(r).Select("id", "name", "surname", "middle_name").Where("agreement_id = ?", agreementID).Find(&employees)} {
 			if q.Error != nil {
 				workError(w, q.Error)
 				return
@@ -151,7 +151,7 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Укажите название до 500 байт", 400)
 		return
 	}
-	err := service.WorkTransaction(database.DB, agreementID, func(tx *gorm.DB) error {
+	err := service.WorkTransaction(database.ForRequest(r), agreementID, func(tx *gorm.DB) error {
 		used := func(model interface{}, query string, args ...interface{}) error {
 			var count int64
 			if err := tx.Model(model).Where(query, args...).Count(&count).Error; err != nil {

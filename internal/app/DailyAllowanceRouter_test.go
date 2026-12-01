@@ -27,7 +27,7 @@ func TestDailyAllowanceRoutes(t *testing.T) {
 	database.DB = db
 	config.JWTKey = []byte("daily-allowance-router-test-key")
 	t.Cleanup(func() { database.DB = previousDB; config.JWTKey = previousKey; sqlDB, _ := db.DB(); sqlDB.Close() })
-	if err := db.AutoMigrate(&models.Agreement{}, &models.EmployeeCard{}, &models.TimeSheetMonth{}, &models.TimeSheet{}, &models.SalaryAccrual{}, &models.SalaryPenalty{}, &models.DailyAllowanceAccrual{}, &models.DailyAllowancePayment{}); err != nil {
+	if err := db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}, &models.Agreement{}, &models.EmployeeCard{}, &models.TimeSheetMonth{}, &models.TimeSheet{}, &models.SalaryAccrual{}, &models.SalaryPenalty{}, &models.DailyAllowanceAccrual{}, &models.DailyAllowancePayment{}); err != nil { // новый код chat: журнал изменений
 		t.Fatal(err)
 	}
 	agreement := models.Agreement{Name: "Первый", Number: "1"}

@@ -27,7 +27,7 @@ func CreateManagerCrad(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx := database.DB.Begin()
+	tx := database.ForRequest(r).Begin()
 	if tx.Error != nil {
 		http.Error(w, "Ошибка инициализации транзакции", http.StatusInternalServerError)
 		return
@@ -69,7 +69,7 @@ func CreateManagerCrad(w http.ResponseWriter, r *http.Request) {
 func DeleteManagerCard(w http.ResponseWriter, r *http.Request) {
 	var manageCardID = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.ManagerCard{}, manageCardID).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.ManagerCard{}, manageCardID).Error; err != nil {
 		http.Error(w, "Не удалось найти карточку менеджера", http.StatusInternalServerError)
 		return
 	}

@@ -84,7 +84,7 @@ func CreateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- конец нового кода chat
-	if err := saveEmployeeProfile(&employeeCard, ""); err != nil {
+	if err := saveEmployeeProfile(database.ForRequest(r), &employeeCard, ""); err != nil {
 		msg := "[Error] Не удалось создать карточку сотрудника"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusInternalServerError)
@@ -112,7 +112,7 @@ func UpdateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 	if !validateEmployeeEmployment(w, &employeeCard) {
 		return
 	} // новый код chat: проверка месячной зарплаты при изменении
-	if err := saveEmployeeProfile(&employeeCard, employeeCardID); err != nil {
+	if err := saveEmployeeProfile(database.ForRequest(r), &employeeCard, employeeCardID); err != nil {
 		msg := "[Error] Ошибка при обнавлении данных"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -176,7 +176,7 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 	defer service.FileStorageMutex.Unlock()
 	batch := &service.FileStorageBatch{}
 	defer batch.Close()
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		var employee models.EmployeeCard
 		if err := tx.First(&employee, employeeID).Error; err != nil {
 			return err
@@ -210,7 +210,7 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 func DeleteEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 	var documentId = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.EmployeeDocuments{}, documentId).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.EmployeeDocuments{}, documentId).Error; err != nil {
 		msg := "Ошибка при удалении данных с сервера"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -237,7 +237,7 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 	employeeProfileMutex.Lock()
 	defer employeeProfileMutex.Unlock()
 	var employee models.EmployeeCard
-	if database.DB.First(&employee, "id = ?", idEmployeeCard).Error != nil {
+	if database.ForRequest(r).First(&employee, "id = ?", idEmployeeCard).Error != nil {
 		http.Error(w, "Сотрудник не найден", http.StatusNotFound)
 		return
 	}
@@ -246,7 +246,7 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- новый код chat: перевод и снятие ответственного выполняются вместе
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+	if err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if employee.AgreementID != input.AgreementID {
 			if err := tx.Model(&models.Tool{}).Where("employee_card_id = ?", employee.ID).Update("employee_card_id", nil).Error; err != nil {
 				return err
@@ -269,7 +269,7 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 func DeleteEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 	idEmployeeCard := r.PathValue("id")
 
-	if err := database.DB.Delete(&models.EmployeeCard{}, idEmployeeCard).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.EmployeeCard{}, idEmployeeCard).Error; err != nil {
 		msg := "Не удалось удалить карточку сотрудника"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusInternalServerError)
@@ -311,7 +311,7 @@ func CreateCategoryEmployeeDocumentHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if categoryEmployeeDocument.GroupID != nil {
 		var group models.EmployeeDocumentGroup
-		if err := database.DB.First(&group, *categoryEmployeeDocument.GroupID).Error; err != nil {
+		if err := database.ForRequest(r).First(&group, *categoryEmployeeDocument.GroupID).Error; err != nil {
 			http.Error(w, "Надкатегория не найдена", 400)
 			return
 		}
@@ -320,7 +320,7 @@ func CreateCategoryEmployeeDocumentHandler(w http.ResponseWriter, r *http.Reques
 		categoryEmployeeDocument.Group = nil
 	}
 	categoryEmployeeDocument.ID = 0
-	if err := database.DB.Omit(clause.Associations).Create(&categoryEmployeeDocument).Error; err != nil {
+	if err := database.ForRequest(r).Omit(clause.Associations).Create(&categoryEmployeeDocument).Error; err != nil {
 		msg := "[Error] Ошибка при создании категории"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -334,7 +334,7 @@ func CreateCategoryEmployeeDocumentHandler(w http.ResponseWriter, r *http.Reques
 func DeleteCategoryEmployeeDocumentHandler(w http.ResponseWriter, r *http.Request) {
 	var categoryID = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.CategoryEmployeeDocument{}, categoryID).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.CategoryEmployeeDocument{}, categoryID).Error; err != nil {
 		msg := "[Error] Ошибка при удалении файла"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)

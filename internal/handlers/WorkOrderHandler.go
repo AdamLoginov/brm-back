@@ -24,7 +24,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 		if !workDecode(w, r, &input) {
 			return
 		}
-		task, version, err := service.UpdateWorkTask(database.DB, a, workID(r, "taskId"), input.Version, input.Task, input.Accounted)
+		task, version, err := service.UpdateWorkTask(database.ForRequest(r), a, workID(r, "taskId"), input.Version, input.Task, input.Accounted)
 		if err != nil {
 			workError(w, err)
 			return
@@ -40,7 +40,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method == "DELETE" {
 			version, _ := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
-			if err := service.DeleteWorkShift(database.DB, a, id, version); err != nil {
+			if err := service.DeleteWorkShift(database.ForRequest(r), a, id, version); err != nil {
 				workError(w, err)
 				return
 			}
@@ -51,7 +51,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 		if !workDecode(w, r, &input) {
 			return
 		}
-		shift, warning, err := service.SaveWorkShift(database.DB, a, id, input)
+		shift, warning, err := service.SaveWorkShift(database.ForRequest(r), a, id, input)
 		if err != nil {
 			workError(w, err)
 			return
@@ -61,7 +61,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" {
 		if r.PathValue("bookId") != "" {
-			book, err := service.LoadWorkBook(database.DB, a, workID(r, "bookId"))
+			book, err := service.LoadWorkBook(database.ForRequest(r), a, workID(r, "bookId"))
 			if err != nil {
 				workError(w, err)
 				return
@@ -70,7 +70,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rows := []models.WorkOrderBook{}
-		if err := database.DB.Where("agreement_id = ?", a).Order("year DESC, month DESC").Find(&rows).Error; err != nil {
+		if err := database.ForRequest(r).Where("agreement_id = ?", a).Order("year DESC, month DESC").Find(&rows).Error; err != nil {
 			workError(w, err)
 			return
 		}
@@ -84,7 +84,7 @@ func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 	if !workDecode(w, r, &input) {
 		return
 	}
-	book, err := service.CreateWorkBook(database.DB, a, input.Year, input.Month)
+	book, err := service.CreateWorkBook(database.ForRequest(r), a, input.Year, input.Month)
 	if err != nil {
 		workError(w, err)
 		return

@@ -19,7 +19,7 @@ func TimeSheetEmployeeListHandler(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	if r.Method == http.MethodGet {
-		result, err = service.GetTimeSheetEmployeeList(database.DB, agreementID, monthID)
+		result, err = service.GetTimeSheetEmployeeList(database.ForRequest(r), agreementID, monthID)
 	} else {
 		var input struct {
 			EnabledIDs *[]uint `json:"enabled_ids"`
@@ -28,7 +28,7 @@ func TimeSheetEmployeeListHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Укажите список сотрудников", 400)
 			return
 		}
-		err = service.SaveTimeSheetEmployeeList(database.DB, agreementID, monthID, *input.EnabledIDs)
+		err = service.SaveTimeSheetEmployeeList(database.ForRequest(r), agreementID, monthID, *input.EnabledIDs)
 		result = map[string]bool{"saved": err == nil}
 	}
 	if err != nil {

@@ -37,9 +37,9 @@ func SalaryAlimonyHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		if r.PathValue("employees") == "employees" {
-			result, err = service.GetSalaryAlimonyEmployees(database.DB, uint(agreementID))
+			result, err = service.GetSalaryAlimonyEmployees(database.ForRequest(r), uint(agreementID))
 		} else {
-			result, err = service.GetSalaryAlimonies(database.DB, uint(agreementID))
+			result, err = service.GetSalaryAlimonies(database.ForRequest(r), uint(agreementID))
 		}
 	case http.MethodPost:
 		var input service.SalaryAlimonyInput
@@ -53,9 +53,9 @@ func SalaryAlimonyHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректные данные алиментов", 400)
 			return
 		}
-		result, err = service.SaveSalaryAlimony(database.DB, uint(agreementID), uint(alimonyID), input)
+		result, err = service.SaveSalaryAlimony(database.ForRequest(r), uint(agreementID), uint(alimonyID), input)
 	case http.MethodDelete:
-		err = service.DeleteSalaryAlimony(database.DB, uint(agreementID), uint(alimonyID))
+		err = service.DeleteSalaryAlimony(database.ForRequest(r), uint(agreementID), uint(alimonyID))
 		result = map[string]bool{"deleted": err == nil}
 	default:
 		http.Error(w, "Метод не поддерживается", 405)

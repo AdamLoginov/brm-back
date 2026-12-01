@@ -65,13 +65,13 @@ func AgreementContactHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var agreement models.Agreement
-	if err := database.DB.First(&agreement, agreementID).Error; err != nil {
+	if err := database.ForRequest(r).First(&agreement, agreementID).Error; err != nil {
 		contactDBError(w, err, "Договор не найден")
 		return
 	}
 	if r.Method == http.MethodGet {
 		contacts := []models.AgreementContact{}
-		if err := database.DB.Where("agreement_id = ?", agreementID).Order("full_name, id").Find(&contacts).Error; err != nil {
+		if err := database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("full_name, id").Find(&contacts).Error; err != nil {
 			contactDBError(w, err, "Контакты не найдены")
 			return
 		}
@@ -86,13 +86,13 @@ func AgreementContactHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Некорректный контакт", 400)
 			return
 		}
-		if err := database.DB.Where("id = ? AND agreement_id = ?", id, agreementID).First(&contact).Error; err != nil {
+		if err := database.ForRequest(r).Where("id = ? AND agreement_id = ?", id, agreementID).First(&contact).Error; err != nil {
 			contactDBError(w, err, "Контакт не найден в договоре")
 			return
 		}
 	}
 	if r.Method == http.MethodDelete {
-		if err := database.DB.Delete(&contact).Error; err != nil {
+		if err := database.ForRequest(r).Delete(&contact).Error; err != nil {
 			contactDBError(w, err, "Контакт не найден")
 			return
 		}
@@ -134,10 +134,10 @@ func AgreementContactHandler(w http.ResponseWriter, r *http.Request) {
 	contact.FullName, contact.Position, contact.Comment = input.FullName, input.Position, input.Comment
 	contact.Phones, contact.Emails = input.Phones, input.Emails
 	if r.Method == http.MethodPost {
-		err = database.DB.Create(&contact).Error
+		err = database.ForRequest(r).Create(&contact).Error
 	} else {
 		// Select сохраняет также пустые поля и списки; Updates не создаёт удалённый контакт заново.
-		result := database.DB.Model(&models.AgreementContact{}).Where("id = ? AND agreement_id = ?", contact.ID, agreementID).
+		result := database.ForRequest(r).Model(&models.AgreementContact{}).Where("id = ? AND agreement_id = ?", contact.ID, agreementID).
 			Select("FullName", "Position", "Phones", "Emails", "Comment").Updates(&contact)
 		err = result.Error
 		if err == nil && result.RowsAffected == 0 {

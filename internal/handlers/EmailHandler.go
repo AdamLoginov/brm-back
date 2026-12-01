@@ -50,7 +50,7 @@ func CreateEmailHandler(w http.ResponseWriter, r *http.Request) {
 	defer service.FileStorageMutex.Unlock()
 	batch := &service.FileStorageBatch{}
 	defer batch.Close()
-	tx := database.DB.Begin()
+	tx := database.ForRequest(r).Begin()
 	defer tx.Rollback()
 
 	dialogId, err := strconv.ParseUint(r.FormValue("dialog_id"), 10, 32)
@@ -112,7 +112,7 @@ func CreateEmailHandler(w http.ResponseWriter, r *http.Request) {
 func ReadEmailhandler(w http.ResponseWriter, r *http.Request) {
 	var idEmail = r.PathValue("id")
 
-	if err := database.DB.Model(&models.Email{}).Where("id = ?", idEmail).Update("isRead", true).Error; err != nil {
+	if err := database.ForRequest(r).Model(&models.Email{}).Where("id = ?", idEmail).Update("isRead", true).Error; err != nil {
 		log.Printf("[ERROR] Ошибка при обновлении поля isRead")
 		http.Error(w, "[Error] ошибка при обновлении поля IsRead", http.StatusBadRequest)
 		return

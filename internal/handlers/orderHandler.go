@@ -51,7 +51,7 @@ func UpdateAgreementOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx := database.DB.Begin()
+	tx := database.ForRequest(r).Begin()
 	if tx.Error != nil {
 		http.Error(w, "Ошибка инициализации транзакции", http.StatusInternalServerError)
 		return
@@ -86,7 +86,7 @@ func UpdateAgreementOrder(w http.ResponseWriter, r *http.Request) {
 func GetPaidOrderHandler(w http.ResponseWriter, r *http.Request) {
 	var orderId = r.PathValue("id")
 
-	if err := database.DB.Model(&models.Order{}).Where("id = ?", orderId).Update("is_paid", true).Error; err != nil {
+	if err := database.ForRequest(r).Model(&models.Order{}).Where("id = ?", orderId).Update("is_paid", true).Error; err != nil {
 		msg := "[Error] ошибка при обновлении поля is_paid ордера"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -106,7 +106,7 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx := database.DB.Begin()
+	tx := database.ForRequest(r).Begin()
 	if tx.Error != nil {
 		http.Error(w, "Ошибка инициализации транзакции", http.StatusInternalServerError)
 		return

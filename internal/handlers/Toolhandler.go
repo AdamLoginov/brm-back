@@ -90,7 +90,7 @@ func saveTool(w http.ResponseWriter, r *http.Request, updating bool) {
 	defer employeeProfileMutex.Unlock()
 	var tool models.Tool
 	inputError := errors.New("Сотрудник уволен: выберите другого ответственного")
-	err := database.DB.Transaction(func(tx *gorm.DB) error {
+	err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&models.Agreement{}, input.AgreementID).Error; err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func saveTool(w http.ResponseWriter, r *http.Request, updating bool) {
 func DeleteToolHandler(w http.ResponseWriter, r *http.Request) {
 	var toolId = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.Tool{}, toolId).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.Tool{}, toolId).Error; err != nil {
 		msg := "[Error] Ошибка при удалении данных инструмента"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)

@@ -104,7 +104,7 @@ func SaveConsumable(w http.ResponseWriter, r *http.Request) {
 	consumableMutex.Lock()
 	defer consumableMutex.Unlock()
 	var row models.Consumable
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if id != 0 {
 			if err := tx.First(&row, id).Error; err != nil {
 				return err
@@ -134,7 +134,7 @@ func DeleteConsumable(w http.ResponseWriter, r *http.Request) {
 	}
 	consumableMutex.Lock()
 	defer consumableMutex.Unlock()
-	result := database.DB.Delete(&models.Consumable{}, id)
+	result := database.ForRequest(r).Delete(&models.Consumable{}, id)
 	err = result.Error
 	if err == nil && result.RowsAffected == 0 {
 		err = gorm.ErrRecordNotFound

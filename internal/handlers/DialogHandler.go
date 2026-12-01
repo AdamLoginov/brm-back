@@ -37,7 +37,7 @@ func CreateDialogHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.DB.Create(&dialog).Error; err != nil {
+	if err := database.ForRequest(r).Create(&dialog).Error; err != nil {
 		http.Error(w, "Ошибка при сохранении данных", http.StatusBadRequest)
 		return
 	}

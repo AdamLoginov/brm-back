@@ -32,7 +32,7 @@ func CreateMaterial(w http.ResponseWriter, r *http.Request) {
 
 	json.NewDecoder(r.Body).Decode(&input)
 
-	if err := database.DB.Create(&models.Materials{
+	if err := database.ForRequest(r).Create(&models.Materials{
 		Name:     input.Name,
 		TypeUnit: input.TypeUnit,
 		Quantity: input.Quantity,
@@ -89,7 +89,7 @@ func UploadMaterialsExcel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(materials) > 0 {
-		if err := database.DB.CreateInBatches(&materials, 100).Error; err != nil {
+		if err := database.ForRequest(r).CreateInBatches(&materials, 100).Error; err != nil {
 			log.Printf("Ошибка при сохранении: %v", err)
 		}
 	}
@@ -97,7 +97,7 @@ func UploadMaterialsExcel(w http.ResponseWriter, r *http.Request) {
 
 func DeleteMaterials(w http.ResponseWriter, r *http.Request) {
 	idMaterials := r.PathValue("id")
-	if err := database.DB.Delete(&models.Materials{}, idMaterials).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.Materials{}, idMaterials).Error; err != nil {
 		http.Error(w, "Не удалось удалить материал", http.StatusInternalServerError)
 		return
 	}

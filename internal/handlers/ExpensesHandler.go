@@ -15,11 +15,11 @@ import (
 )
 
 // --------- новый код chat: проверка даты, суммы, счёта и сотрудника
-func validateExpenseInput(expense *models.Expenses) error {
+func validateExpenseInput(db *gorm.DB, expense *models.Expenses) error {
 	// --------- новый код chat: только существующая категория или отсутствие категории
 	if expense.CategoryID != nil {
 		var category models.ExpenseCategory
-		if *expense.CategoryID == 0 || database.DB.First(&category, *expense.CategoryID).Error != nil {
+		if *expense.CategoryID == 0 || db.First(&category, *expense.CategoryID).Error != nil {
 			return errors.New("Категория расхода не найдена")
 		}
 	}
@@ -39,7 +39,7 @@ func validateExpenseInput(expense *models.Expenses) error {
 	}
 	if expense.EmployeeCardId != 0 {
 		var employee models.EmployeeCard
-		if database.DB.First(&employee, expense.EmployeeCardId).Error != nil {
+		if db.First(&employee, expense.EmployeeCardId).Error != nil {
 			return errors.New("Сотрудник не найден")
 		}
 	}
@@ -70,12 +70,12 @@ func UpdateExpensesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	values := models.Expenses{Name: input.Name, Price: input.Price, Account: input.Account, EmployeeCardId: input.EmployeeCardID, ExpenseDate: input.ExpenseDate}
 	values.CategoryID = input.CategoryID // новый код chat
-	if err := validateExpenseInput(&values); err != nil {
+	if err := validateExpenseInput(database.ForRequest(r), &values); err != nil {
 		http.Error(w, err.Error(), 400)
 		return
 	}
 	var expense models.Expenses
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("id = ? AND agreement_id = ?", expenseID, agreementID).First(&expense).Error; err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ func GetAgreementExpensesHandler(w http.ResponseWriter, r *http.Request) {
 func DeleteExpensesHandleer(w http.ResponseWriter, r *http.Request) {
 	var expensesId = r.PathValue("id")
 
-	if err := database.DB.Delete(&models.Expenses{}, expensesId).Error; err != nil {
+	if err := database.ForRequest(r).Delete(&models.Expenses{}, expensesId).Error; err != nil {
 		log.Println("[ERROR] Ошибка при удалении элемента расхода")
 		http.Error(w, "Ошибка при удалении", http.StatusBadRequest)
 		return
@@ -150,7 +150,7 @@ func CreateExpensesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var agreement models.Agreement
-	if err := database.DB.First(&agreement, agreementID).Error; err != nil {
+	if err := database.ForRequest(r).First(&agreement, agreementID).Error; err != nil {
 		http.Error(w, "Договор не найден", 404)
 		return
 	}
@@ -159,7 +159,7 @@ func CreateExpensesHandler(w http.ResponseWriter, r *http.Request) {
 	if expenses.ExpenseDate == "" {
 		expenses.ExpenseDate = time.Now().Format("2006-01-02")
 	}
-	if err := validateExpenseInput(&expenses); err != nil {
+	if err := validateExpenseInput(database.ForRequest(r), &expenses); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -174,14 +174,14 @@ func CreateExpensesHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Укажите сотрудника для личного расхода", 400)
 			return
 		}
-		if err := database.DB.First(&employee, expenses.EmployeeCardId).Error; err != nil {
+		if err := database.ForRequest(r).First(&employee, expenses.EmployeeCardId).Error; err != nil {
 			http.Error(w, "Сотрудник не найден", 400)
 			return
 		}
 	}
 	expenses.IsReimbursed = false
 	// --------- конец нового кода chat
-	if err := database.DB.Create(&expenses).Error; err != nil {
+	if err := database.ForRequest(r).Create(&expenses).Error; err != nil {
 		log.Println("[ERROR] Ошибка при сохранении данных данных при создании затрат")
 		http.Error(w, "Ошибка при создании расхода", http.StatusBadRequest)
 		return
@@ -209,7 +209,7 @@ func UpdateExpenseReimbursementHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var expense models.Expenses
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("id = ? AND agreement_id = ? AND account = ?", expenseID, agreementID, "employee").First(&expense).Error; err != nil {
 			return err
 		}

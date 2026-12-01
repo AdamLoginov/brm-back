@@ -23,13 +23,13 @@ func TestEmployeeEmploymentOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	employee := models.EmployeeCard{Name: "Иван", OfficiallyEmployed: true}
-	if err = saveEmployeeProfile(&employee, ""); err != nil {
+	if err = saveEmployeeProfile(db, &employee, ""); err != nil {
 		t.Fatal("empty optional fields", err)
 	}
 	id := strconv.Itoa(int(employee.ID))
 	employee.EmploymentOrderNumber = " 15-к/2026 "
 	employee.EmploymentOrderDate = "2026-11-26"
-	if err = saveEmployeeProfile(&employee, id); err != nil {
+	if err = saveEmployeeProfile(db, &employee, id); err != nil {
 		t.Fatal(err)
 	}
 	var saved models.EmployeeCard
@@ -40,7 +40,7 @@ func TestEmployeeEmploymentOrder(t *testing.T) {
 		t.Fatal("not saved")
 	}
 	saved.OfficiallyEmployed = false
-	if err = saveEmployeeProfile(&saved, id); err != nil {
+	if err = saveEmployeeProfile(db, &saved, id); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.First(&saved, employee.ID).Error; err != nil {
@@ -51,14 +51,14 @@ func TestEmployeeEmploymentOrder(t *testing.T) {
 	}
 	for _, date := range []string{"2026-02-30", "26.11.2026", "0000-01-01"} {
 		saved.EmploymentOrderDate = date
-		if err = saveEmployeeProfile(&saved, id); err == nil {
+		if err = saveEmployeeProfile(db, &saved, id); err == nil {
 			t.Fatal("invalid date accepted", date)
 		}
 	}
 	saved.OfficiallyEmployed = true
 	saved.EmploymentOrderDate = ""
 	saved.EmploymentOrderNumber = ""
-	if err = saveEmployeeProfile(&saved, id); err != nil {
+	if err = saveEmployeeProfile(db, &saved, id); err != nil {
 		t.Fatal("clear optional fields", err)
 	}
 	if err = db.First(&saved, employee.ID).Error; err != nil {
