@@ -88,12 +88,14 @@ type WorkOrderTask struct {
 	HoursHundredths     int64  `json:"hours_hundredths"`
 }
 type WarehouseMaterial struct {
-	ID          uint   `gorm:"primaryKey" json:"ID"`
-	AgreementID uint   `gorm:"index" json:"agreement_id"`
-	WorkshopID  uint   `gorm:"uniqueIndex:warehouse_material_name" json:"workshop_id"`
-	Name        string `json:"name"`
-	NameKey     string `gorm:"uniqueIndex:warehouse_material_name" json:"-"`
-	UnitID      uint   `json:"unit_id"`
+	ID                 uint   `gorm:"primaryKey" json:"ID"`
+	AgreementID        uint   `gorm:"index" json:"agreement_id"`
+	WorkshopID         uint   `gorm:"uniqueIndex:warehouse_material_name" json:"workshop_id"`
+	Name               string `json:"name"`
+	NameKey            string `gorm:"uniqueIndex:warehouse_material_name" json:"-"`
+	UnitID             uint   `json:"unit_id"`
+	NomenclatureNumber string `gorm:"not null;default:''" json:"nomenclature_number"` // новый код chat: номер материала, включая ведущие нули
+	UnitPriceKopecks   int64  `gorm:"not null;default:0" json:"unit_price_kopecks"`   // новый код chat: цена за единицу в копейках
 }
 type WarehouseReceipt struct {
 	ID                  uint   `gorm:"primaryKey" json:"ID"`

@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -42,7 +43,10 @@ func TestWarehouseMaterialAPI(t *testing.T) {
 		return w.Code
 	}
 	body := fmt.Sprintf(`{"name":"Материал","workshop_id":%d,"unit_id":%d}`, shop.ID, unit.ID)
-	if call("POST", "", body) != 200 {
+	withDetails := func(number string, price int64) string { // новый код chat
+		return strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"nomenclature_number":%q,"unit_price_kopecks":%d}`, number, price)
+	}
+	if call("POST", "", withDetails("  0007-А/2  ", 10507)) != 200 {
 		t.Fatal("create failed")
 	}
 	var m models.WarehouseMaterial
@@ -62,6 +66,35 @@ func TestWarehouseMaterialAPI(t *testing.T) {
 	if call("GET", "", "") != 200 {
 		t.Fatal("stock list failed")
 	}
+	// --------- новый код chat: проверяем номер в списке после редактирования старой и новой формами
+	checkDetails := func(want string, price int64) {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/", nil)
+		r.SetPathValue("id", strconv.Itoa(int(a.ID)))
+		w := httptest.NewRecorder()
+		WarehouseHandler(w, r)
+		var rows []struct {
+			Number *string `json:"nomenclature_number"`
+			Price  *int64  `json:"unit_price_kopecks"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 1 || rows[0].Number == nil || *rows[0].Number != want || rows[0].Price == nil || *rows[0].Price != price {
+			t.Fatalf("want nomenclature %q and price %d, got %s", want, price, w.Body.String())
+		}
+	}
+	checkDetails("0007-А/2", 10507)
+	if call("PATCH", id, withDetails("0008", -1)) != 400 {
+		t.Fatal("negative unit price accepted")
+	}
+	checkDetails("0007-А/2", 10507)
+	if call("PATCH", id, withDetails("0008", 109)) != 200 {
+		t.Fatal("material update failed")
+	}
+	checkDetails("0008", 109)
+	if call("PATCH", id, withDetails("", 0)) != 200 {
+		t.Fatal("clearing material details failed")
+	}
+	checkDetails("", 0)
+	// --------- конец нового кода chat
 }
 
 // --------- конец нового кода chat

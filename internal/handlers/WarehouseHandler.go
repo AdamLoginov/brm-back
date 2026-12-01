@@ -84,11 +84,21 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	var input workReferenceInput
+	var input struct {
+		workReferenceInput
+		NomenclatureNumber *string `json:"nomenclature_number"` // новый код chat: пропуск поля при редактировании сохраняет номер
+		UnitPriceKopecks   *int64  `json:"unit_price_kopecks"`  // новый код chat: старые формы не меняют цену
+	}
 	if !workDecode(w, r, &input) {
 		return
 	}
 	input.Name = strings.Join(strings.Fields(input.Name), " ")
+	// --------- новый код chat: предел точного представления целых копеек во фронтенде
+	if price := input.UnitPriceKopecks; price != nil && (*price < 0 || *price > 1<<53-1) {
+		http.Error(w, "Укажите неотрицательную цену за единицу в пределах допустимой суммы", http.StatusBadRequest)
+		return
+	}
+	// --------- конец нового кода chat
 	err := service.WorkTransaction(database.DB, a, func(tx *gorm.DB) error {
 		if id != 0 {
 			if err := tx.Where("id = ? AND agreement_id = ?", id, a).First(&material).Error; err != nil {
@@ -119,9 +129,15 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		material.AgreementID = a
 		material.Name = input.Name
+		if input.NomenclatureNumber != nil { // новый код chat: пустая строка очищает номер
+			material.NomenclatureNumber = strings.TrimSpace(*input.NomenclatureNumber)
+		}
 		material.NameKey = strings.ToLower(input.Name)
 		material.WorkshopID = input.WorkshopID
 		material.UnitID = input.UnitID
+		if input.UnitPriceKopecks != nil { // новый код chat
+			material.UnitPriceKopecks = *input.UnitPriceKopecks
+		}
 		return tx.Save(&material).Error
 	})
 	if err != nil {
