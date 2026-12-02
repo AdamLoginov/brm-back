@@ -9,6 +9,23 @@ import (
 	"strconv"
 )
 
+// новый код chat: сохранение всей выбранной группы одной операцией
+func WorkTaskGroupHandler(w http.ResponseWriter, r *http.Request) {
+	agreement := workAgreement(w, r)
+	if agreement == 0 {
+		return
+	}
+	var input service.WorkTaskGroupInput
+	if !workDecode(w, r, &input) {
+		return
+	}
+	if err := service.UpdateWorkTaskGroup(database.ForRequest(r), agreement, workID(r, "bookId"), input); err != nil {
+		workError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func WorkOrderHandler(w http.ResponseWriter, r *http.Request) {
 	a := workAgreement(w, r)
 	if a == 0 {
