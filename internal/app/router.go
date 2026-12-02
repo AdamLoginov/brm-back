@@ -37,6 +37,7 @@ func NewRouter() http.Handler {
 	for _, pattern := range []string{"GET /api/agreements/{id}/warehouse", "POST /api/agreements/{id}/warehouse/create", "GET /api/agreements/{id}/warehouse/{materialId}/history", "PATCH /api/agreements/{id}/warehouse/{materialId}", "DELETE /api/agreements/{id}/warehouse/{materialId}"} {
 		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.WarehouseHandler))
 	}
+	mux.HandleFunc("DELETE /api/agreements/{id}/warehouse/{materialId}/usages/{usageId}", middleware.AuthMiddleware(handlers.WarehouseHandler)) // новый код chat
 	for _, pattern := range []string{"POST /api/agreements/{id}/warehouse/{materialId}/receipts/create", "PATCH /api/agreements/{id}/warehouse/{materialId}/receipts/{receiptId}", "DELETE /api/agreements/{id}/warehouse/{materialId}/receipts/{receiptId}"} {
 		mux.HandleFunc(pattern, middleware.AuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 			r.SetPathValue("action", "receipts")

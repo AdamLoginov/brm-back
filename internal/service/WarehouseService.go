@@ -146,6 +146,17 @@ func SaveWarehouseReceipt(db *gorm.DB, agreementID, materialID, receiptID uint, 
 		return nil
 	})
 }
+// новый код chat: удаление одного списания в рамках выбранного договора
+func DeleteWarehouseUsage(db *gorm.DB, agreementID, materialID, usageID uint) error {
+	return WorkTransaction(db, agreementID, func(tx *gorm.DB) error {
+		var material models.WarehouseMaterial
+		if err := tx.Where("id = ? AND agreement_id = ?", materialID, agreementID).First(&material).Error; err != nil {
+			return err
+		}
+		return removeWarehouseUsages(tx, materialID, []uint{usageID})
+	})
+}
+
 func DeleteWarehouseMaterial(db *gorm.DB, agreementID, materialID uint) error {
 	return WorkTransaction(db, agreementID, func(tx *gorm.DB) error {
 		var material models.WarehouseMaterial

@@ -106,21 +106,23 @@ func activityPreviews(db *gorm.DB, logs []models.ActivityLog) (map[uint]*activit
 	return states, nil
 }
 
-func ReadActivityEntries(db *gorm.DB, before uint, limit int) ([]ActivityEntry, bool, error) {
+// новый код chat: точный итог считается после исключения скрытых изменений.
+func ReadActivityEntries(db *gorm.DB, before uint, limit, offset int, countAll bool) ([]ActivityEntry, bool, int, error) {
 	items := make([]ActivityEntry, 0, limit)
+	total := 0
 	pageSize := max(24, limit+1)
 	for {
 		var logs []models.ActivityLog
-		q := db.Order("id DESC").Limit(pageSize)
+		q := db.Session(&gorm.Session{}).Order("id DESC").Limit(pageSize)
 		if before != 0 {
 			q = q.Where("id < ?", before)
 		}
 		if err := q.Find(&logs).Error; err != nil {
-			return nil, false, err
+			return nil, false, 0, err
 		}
-		states, err := activityPreviews(db, logs)
+		states, err := activityPreviews(db.Session(&gorm.Session{NewDB: true}), logs)
 		if err != nil {
-			return nil, false, err
+			return nil, false, 0, err
 		}
 		for _, log := range logs {
 			state := states[log.ID]
@@ -130,8 +132,15 @@ func ReadActivityEntries(db *gorm.DB, before uint, limit int) ([]ActivityEntry, 
 			} else if state.sawRaw || heading == "" {
 				continue
 			}
+			total++
+			if total <= offset {
+				continue
+			}
 			if len(items) == limit {
-				return items, true, nil
+				if countAll {
+					continue
+				}
+				return items, true, total, nil
 			}
 			if state.first != nil && state.hasDetails {
 				heading = shortenActivityText(heading)
@@ -154,7 +163,7 @@ func ReadActivityEntries(db *gorm.DB, before uint, limit int) ([]ActivityEntry, 
 				Action: log.Action, Object: heading, Preview: state.first, HasDetails: state.hasDetails})
 		}
 		if len(logs) < pageSize {
-			return items, false, nil
+			return items, total-offset > limit, total, nil
 		}
 		before = logs[len(logs)-1].ID
 	}

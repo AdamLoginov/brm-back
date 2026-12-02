@@ -79,9 +79,6 @@ func TestWorkOrderRoutes(t *testing.T) {
 	}
 	var shift models.WorkOrderShift
 	db.First(&shift)
-	if call("DELETE", fmt.Sprintf("/work-orders/shifts/%d?version=%d", shift.ID, shift.Version), "", true) != 204 {
-		t.Fatal("delete route")
-	}
 	// новый код chat: сквозной API поступления, истории и изменения склада
 	if call("POST", "/work-references/units/create", `{"name":"м"}`, true) != 200 {
 		t.Fatal("unit route")
@@ -105,6 +102,34 @@ func TestWorkOrderRoutes(t *testing.T) {
 	}
 	if call("GET", fmt.Sprintf("/warehouse/%d/history", material.ID), "", true) != 200 {
 		t.Fatal("history route")
+	}
+	// новый код chat: из двух списаний снимаем одно, проверяем историю и остаток.
+	task := models.WorkOrderTask{ShiftID: shift.ID, Name: "Монтаж"}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	usages := []models.WorkOrderMaterial{
+		{TaskID: task.ID, MaterialID: material.ID, QuantityThousandths: 100},
+		{TaskID: task.ID, MaterialID: material.ID, QuantityThousandths: 200},
+	}
+	if err := db.Create(&usages).Error; err != nil {
+		t.Fatal(err)
+	}
+	usagePath := fmt.Sprintf("/warehouse/%d/usages/%d", material.ID, usages[0].ID)
+	if call("DELETE", usagePath, "", false) != 401 || call("DELETE", usagePath, "", true) != 204 {
+		t.Fatal("usage delete route")
+	}
+	if balance, err := service.WarehouseBalance(db, material.ID); err != nil || balance != 925 {
+		t.Fatal("remaining balance", balance, err)
+	}
+	if err := db.First(&models.WorkOrderMaterial{}, usages[1].ID).Error; err != nil {
+		t.Fatal("missing adjacent usage", err)
+	}
+	if call("DELETE", fmt.Sprintf("/warehouse/%d/usages/%d", material.ID, usages[1].ID), "", true) != 204 {
+		t.Fatal("second usage delete")
+	}
+	if call("DELETE", fmt.Sprintf("/work-orders/shifts/%d?version=%d", shift.ID, shift.Version+2), "", true) != 204 {
+		t.Fatal("delete shift after both usage changes")
 	}
 	if call("PATCH", fmt.Sprintf("%s/%d", receiptPath, receipt.ID), `{"date":"2028-02-02","quantity":"2.25","remove_usage_ids":[]}`, true) != 200 {
 		t.Fatal("receipt edit route")

@@ -72,6 +72,20 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		workJSON(w, map[string]bool{"ok": true})
 		return
 	}
+	// новый код chat: удаление отдельной строки истории использования
+	if r.PathValue("usageId") != "" {
+		usageID := workID(r, "usageId")
+		if usageID == 0 {
+			http.Error(w, "Некорректное списание", http.StatusBadRequest)
+			return
+		}
+		if err := service.DeleteWarehouseUsage(database.ForRequest(r), a, id, usageID); err != nil {
+			workError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method == "DELETE" {
 		if id == 0 {
 			http.Error(w, "Не указан материал", 400)

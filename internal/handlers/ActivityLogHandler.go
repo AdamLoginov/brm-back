@@ -7,6 +7,7 @@ import (
 	"project/internal/middleware"
 	"project/internal/service"
 	"strconv"
+	"time"
 )
 
 func ActivityLogHandler(w http.ResponseWriter, r *http.Request) {
@@ -14,7 +15,7 @@ func ActivityLogHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Требуется вход", http.StatusUnauthorized)
 		return
 	}
-	limit := 50
+	limit := 100
 	var before uint
 	if value := r.URL.Query().Get("limit"); value != "" {
 		n, err := strconv.Atoi(value)
@@ -33,13 +34,56 @@ func ActivityLogHandler(w http.ResponseWriter, r *http.Request) {
 		before = uint(id)
 	}
 	// новый код chat: пропускаем скрытые действия до расчёта границы страницы.
-	items, hasMore, err := service.ReadActivityEntries(database.DB.WithContext(r.Context()), before, limit)
+	// новый код chat: фильтры журнала и страницы с общим количеством записей
+	params := r.URL.Query()
+	page := 1
+	if raw := params.Get("page"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 10000000 || before != 0 {
+			http.Error(w, "Некорректный номер страницы", 400)
+			return
+		}
+		page = n
+	}
+	query := database.DB.WithContext(r.Context())
+	if raw := params.Get("author"); raw != "" {
+		id, err := strconv.ParseUint(raw, 10, 63)
+		if err != nil || id == 0 {
+			http.Error(w, "Некорректный автор", 400)
+			return
+		}
+		query = query.Where("user_id = ?", id)
+	}
+	if action := params.Get("action"); action != "" {
+		if action != "create" && action != "update" && action != "delete" {
+			http.Error(w, "Некорректное действие", 400)
+			return
+		}
+		query = query.Where("action = ?", action)
+	}
+	var start time.Time
+	for _, key := range []string{"from", "until"} {
+		if raw := params.Get(key); raw != "" {
+			date, err := time.Parse(time.RFC3339, raw)
+			if err != nil || (key == "until" && !start.IsZero() && !date.After(start)) {
+				http.Error(w, "Некорректный период", 400)
+				return
+			}
+			if key == "from" {
+				start = date
+				query = query.Where("julianday(created_at) >= julianday(?)", raw)
+			} else {
+				query = query.Where("julianday(created_at) < julianday(?)", raw)
+			}
+		}
+	}
+	items, hasMore, total, err := service.ReadActivityEntries(query, before, limit, (page-1)*limit, params.Has("page"))
 	if err != nil {
 		http.Error(w, "Не удалось загрузить журнал действий", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	workJSON(w, map[string]interface{}{"items": items, "has_more": hasMore})
+	workJSON(w, map[string]interface{}{"items": items, "has_more": hasMore, "total": total})
 }
 
 // новый код chat: подробности запрашиваются отдельно, включая крупные операции импорта

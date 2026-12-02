@@ -26,6 +26,7 @@ var activityRoutes = map[string]struct{ action, object string }{
 	"DELETE /api/agreements/{id}/warehouse/{materialId}":                       {"delete", "Материал склада № {materialId}"},
 	"POST /api/agreements/{id}/warehouse/{materialId}/receipts/create":         {"create", "Поступление материала № {materialId}"},
 	"PATCH /api/agreements/{id}/warehouse/{materialId}/receipts/{receiptId}":   {"update", "Поступление № {receiptId} материала № {materialId}"},
+	"DELETE /api/agreements/{id}/warehouse/{materialId}/usages/{usageId}": {"delete", "Списание материала № {materialId}"}, // новый код chat
 	"DELETE /api/agreements/{id}/warehouse/{materialId}/receipts/{receiptId}":  {"delete", "Поступление № {receiptId} материала № {materialId}"},
 	"POST /api/agreements/{id}/contacts/create":                                {"create", "Контакт договора"},
 	"PATCH /api/agreements/{id}/contacts/{contactId}":                          {"update", "Контакт № {contactId}"},
