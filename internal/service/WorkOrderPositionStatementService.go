@@ -34,6 +34,7 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 	var block models.AgreementWorkBlock
 	var shop models.AgreementWorkshop
 	var units []models.MeasurementUnit
+	var materials []models.WarehouseMaterial // новый код chat: справочник материалов для строк ведомости
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		book, err = LoadWorkBook(tx, agreementID, bookID)
@@ -56,6 +57,9 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 		if err = tx.Where("id = ? AND agreement_id = ?", block.WorkshopID, agreementID).First(&shop).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("agreement_id = ?", agreementID).Order("name, id").Find(&materials).Error; err != nil {
+			return err
+		}
 		return tx.Find(&units).Error
 	})
 	if err != nil {
@@ -65,7 +69,7 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 	if err != nil {
 		return nil, err
 	}
-	if err = fillWorkPositionStatement(f, f.GetSheetName(0), book, position, block, shop, units); err != nil {
+	if err = fillWorkPositionStatement(f, f.GetSheetName(0), book, position, block, shop, units, materials); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -116,7 +120,7 @@ func fillWorkshopStatementSigners(f *excelize.File, sheet string, settings *mode
 // --------- конец нового кода chat
 
 // новый код chat: единое заполнение листа для отдельной и общей выгрузки.
-func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit) error {
+func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit, materials []models.WarehouseMaterial) error {
 	signatureRowDelta, err := fillWorkshopStatementSigners(f, sheet, shop.StatementSigners) // новый код chat
 	if err != nil {
 		return err
@@ -129,6 +133,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		name            string
 		unit            uint
 		quantity, hours int64
+		usage           map[uint]int64 // новый код chat: расход по каждой работе
 	}
 	groups := map[string]*work{}
 	for _, shift := range book.Shifts {
@@ -141,7 +146,10 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 			} // новый код chat: не смешиваем работы разных блоков
 			key := fmt.Sprintf("%s\x00%d", strings.ToLower(strings.Join(strings.Fields(task.Name), " ")), task.UnitID)
 			if groups[key] == nil {
-				groups[key] = &work{name: task.Name, unit: task.UnitID}
+				groups[key] = &work{name: task.Name, unit: task.UnitID, usage: make(map[uint]int64)}
+			}
+			for _, m := range task.Materials {
+				groups[key].usage[m.MaterialID] += m.QuantityThousandths
 			}
 			groups[key].quantity += workQuantityThousandths(task.WorkOrderTask) // новый код chat
 			if !task.HoursNotSpecified {
@@ -163,6 +171,9 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	// --------- новый код chat: оставляем по одной строке с границами на каждую работу.
 	const firstWorkRow, lastTemplateWorkRow = 14, 22
 	lastWorkRow := firstWorkRow + len(keys) - 1
+	for _, item := range groups {
+		lastWorkRow += len(item.usage)
+	}
 	rowDelta := lastWorkRow - lastTemplateWorkRow
 	for row := lastTemplateWorkRow; row > lastWorkRow; row-- {
 		if err := f.RemoveRow(sheet, row); err != nil {
@@ -199,20 +210,34 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		height = 409
 	}
 	check(f.SetRowHeight(sheet, 10, height))
-	for index, key := range keys {
-		row := firstWorkRow + index // новый код chat
-		item := groups[key]
-		unit := unitNames[item.unit]
+	// новый код chat: работы получают целые номера, материалы — текстовые номера вида 11.1.
+	row := firstWorkRow
+	writeRow := func(number any, name string, unitID uint, quantity int64, hours, note string) {
+		unit := unitNames[unitID]
 		if unit == "" {
 			unit = "—"
 		}
-		// новый код chat: целые часы без дробной части, дробные — с запятой без лишних нулей.
-		hoursText := strings.TrimRight(strings.TrimRight(workDecimal(item.hours, 2), "0"), ".")
-		values := []interface{}{index + 1, item.name, unit, float64(item.quantity) / 1000, strings.ReplaceAll(hoursText, ".", ",") + " чел. час", ""}
+		values := []interface{}{number, name, unit, float64(quantity) / 1000, hours, note}
 		check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values))
+		if note != "" {
+			cell := fmt.Sprintf("F%d", row)
+			styleID, err := f.GetCellStyle(sheet, cell)
+			check(err)
+			style, err := f.GetStyle(styleID)
+			check(err)
+			if err == nil {
+				if style.Font == nil {
+					style.Font = &excelize.Font{}
+				}
+				style.Font.Size, style.Font.Bold = 8, false
+				id, err := f.NewStyle(style)
+				check(err)
+				check(f.SetCellStyle(sheet, cell, cell, id))
+			}
+		}
 		// Сохраняем стили исходного шаблона, увеличивая высоту для длинных названий.
 		lines := 0
-		for _, line := range strings.Split(item.name, "\n") {
+		for _, line := range strings.Split(name, "\n") {
 			lines += len([]rune(line))/28 + 1
 		}
 		h := float64(lines*16 + 8)
@@ -223,6 +248,19 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 			h = 409
 		}
 		check(f.SetRowHeight(sheet, row, h))
+		row++
+	}
+	for index, key := range keys {
+		item := groups[key]
+		hoursText := strings.TrimRight(strings.TrimRight(workDecimal(item.hours, 2), "0"), ".")
+		writeRow(index+1, item.name, item.unit, item.quantity, strings.ReplaceAll(hoursText, ".", ",")+" чел. час", "")
+		materialIndex := 0
+		for _, material := range materials {
+			if amount, ok := item.usage[material.ID]; ok {
+				materialIndex++
+				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", "Материалы заказчика")
+			}
+		}
 	}
 	// новый код chat: область печати заканчивается после сдвинутого блока подписей.
 	for _, name := range f.GetDefinedName() {
@@ -230,7 +268,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 			check(f.DeleteDefinedName(&name))
 		}
 	}
-	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$G$%d", strings.ReplaceAll(sheet, "'", "''"), 34+rowDelta+signatureRowDelta)})) // новый код chat
+	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$F$%d", strings.ReplaceAll(sheet, "'", "''"), 34+rowDelta+signatureRowDelta)})) // новый код chat
 	return writeErr
 }
 
@@ -240,6 +278,7 @@ func BuildAllWorkOrderPositionStatements(db *gorm.DB, agreementID, bookID uint) 
 	var positions []models.AgreementWorkPosition
 	var blocks []models.AgreementWorkBlock
 	var shops []models.AgreementWorkshop
+	var materials []models.WarehouseMaterial // новый код chat: единый справочник для всех файлов архива
 	var units []models.MeasurementUnit
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -252,7 +291,7 @@ func BuildAllWorkOrderPositionStatements(db *gorm.DB, agreementID, bookID uint) 
 				return q.Error
 			}
 		}
-		return nil
+		return tx.Where("agreement_id = ?", agreementID).Order("name, id").Find(&materials).Error
 	})
 	if err != nil {
 		return nil, err
@@ -299,7 +338,7 @@ func BuildAllWorkOrderPositionStatements(db *gorm.DB, agreementID, bookID uint) 
 		if err != nil {
 			return nil, err
 		}
-		err = fillWorkPositionStatement(file, file.GetSheetName(0), book, position, block, shop, units)
+		err = fillWorkPositionStatement(file, file.GetSheetName(0), book, position, block, shop, units, materials)
 		if err != nil {
 			file.Close()
 			return nil, err

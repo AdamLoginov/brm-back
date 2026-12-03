@@ -143,7 +143,7 @@ func TestWorkBlockStatement(t *testing.T) {
 func TestWorkPositionStatement(t *testing.T) {
 	f := newWorkFixture(t)
 	in := f.input()
-	in.Tasks[0].Materials = nil
+	in.Tasks[0].Materials[0].Quantity = "1.125" // новый код chat: два списания под одной работой
 	second := in.Tasks[0]
 	second.Quantity = "1.25"
 	second.Hours = ""
@@ -153,8 +153,25 @@ func TestWorkPositionStatement(t *testing.T) {
 	in.Tasks = append(in.Tasks, second, marked)
 	for i := 0; i < 10; i++ {
 		task := second
+		task.Materials = nil
 		task.Name = fmt.Sprintf("Работа %02d", i)
 		in.Tasks = append(in.Tasks, task)
+	}
+	// новый код chat: у одиннадцатой работы десять материалов, включая номера 11.1 и 11.10.
+	last := &in.Tasks[len(in.Tasks)-1]
+	last.Materials = append(last.Materials, second.Materials[0])
+	for i := 1; i < 10; i++ {
+		m := f.material
+		m.ID = 0
+		m.Name = fmt.Sprintf("Материал %02d", i)
+		m.NameKey = strings.ToLower(m.Name)
+		if err := f.db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.Create(&models.WarehouseReceipt{MaterialID: m.ID, Date: f.day.Date, QuantityThousandths: 1000}).Error; err != nil {
+			t.Fatal(err)
+		}
+		last.Materials = append(last.Materials, WorkMaterialInput{MaterialID: m.ID, Quantity: "1"})
 	}
 	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
 		t.Fatal(err)
@@ -190,12 +207,24 @@ func TestWorkPositionStatement(t *testing.T) {
 	if value("B14") != "Монтаж" || value("D14") != "3.75" || value("E14") != "12 чел. час" {
 		t.Fatal("wrong totals", value("B14"), value("D14"), value("E14"))
 	}
-	for row := 14; row <= 24; row++ {
-		if value(fmt.Sprintf("F%d", row)) != "" {
-			t.Fatal("materials exported")
+	if value("B15") != f.material.Name || value("D15") != "2.25" || value("E15") != "" || value("F15") != "Материалы заказчика" || value("A14") != "1" || value("A15") != "1.1" || value("A16") != "2" {
+		t.Fatal("material row", value("B15"), value("D15"), value("E15"), value("F15"), value("A16"))
+	}
+	styleID, err := check.GetCellStyle(sheet, "F15") // новый код chat
+	if err != nil {
+		t.Fatal(err)
+	}
+	style, err := check.GetStyle(styleID)
+	if err != nil || style.Font == nil || style.Font.Size != 8 || style.Font.Bold {
+		t.Fatal("material note font", style, err)
+	}
+	for i := 1; i <= 10; i++ {
+		cell := fmt.Sprintf("A%d", 25+i)
+		if value(cell) != fmt.Sprintf("11.%d", i) {
+			t.Fatalf("%s: %s", cell, value(cell))
 		}
 	}
-	checkStatementTableEnd(t, check, 11, nil) // новый код chat: таблица длиннее исходного шаблона
+	checkStatementTableEnd(t, check, 22, nil) // новый код chat: работа и материалы входят в область печати
 	rows, _ := check.GetRows(sheet)
 	for _, row := range rows {
 		if strings.Contains(strings.Join(row, " "), "Учтённая работа") {
@@ -346,7 +375,7 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int, settin
 	if len(wantMerges) > 0 {
 		t.Fatal("missing merges", wantMerges)
 	}
-	wantArea := fmt.Sprintf("'%s'!$A$1:$G$%d", sheet, 34+delta+signerDelta)
+	wantArea := fmt.Sprintf("'%s'!$A$1:$F$%d", sheet, 34+delta+signerDelta)
 	wantTitles := fmt.Sprintf("'%s'!$13:$13", sheet)
 	area, titles := false, false
 	for _, name := range file.GetDefinedName() {
