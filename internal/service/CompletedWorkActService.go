@@ -1,0 +1,252 @@
+// новый код chat: акт собирается из сохранённых ведомостей договора.
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"gorm.io/gorm"
+	"math"
+	"project/internal/models"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type ActInput struct {
+	Number       string            `json:"number"`
+	Period       string            `json:"period"`
+	Construction string            `json:"construction"`
+	Object       string            `json:"object"`
+	Date         string            `json:"date"`
+	From         string            `json:"from"`
+	To           string            `json:"to"`
+	Rate         int64             `json:"rate"`
+	Version      uint              `json:"version"`
+	Documents    []uint            `json:"documents"`
+	Prices       map[string]*int64 `json:"prices"`
+}
+
+func ActSigners(db *gorm.DB, a uint) (models.ActSignatures, error) {
+	var row models.ActSignerSettings
+	err := db.Where("agreement_id = ?", a).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return row.Signatures, err
+}
+
+func actSource(tx *gorm.DB, a, id uint, period string) (models.ActSection, error) {
+	var doc models.WorkStatementDocument
+	var sec models.ActSection
+	if err := tx.Omit("workbook").Where("agreement_id = ?", a).First(&doc, id).Error; err != nil {
+		return sec, err
+	}
+	if doc.Period == "" || doc.WorkshopName == "" {
+		if err := statementLabels(tx, &doc); err != nil {
+			return sec, err
+		}
+	}
+	if doc.Period != period {
+		return sec, errors.New("Ведомость относится к другому месяцу")
+	}
+	sec.DocumentID = id
+	switch doc.Kind {
+	case "position":
+		sec.Name = "Поз. " + doc.PositionLabel
+	case "block":
+		sec.Name = doc.BlockName + " · Без позиции"
+	case "shop":
+		sec.Name = doc.WorkshopName + " · Без блока и позиции"
+	}
+	var rows [][]string
+	if err := json.Unmarshal([]byte(doc.Sheet), &rows); err != nil {
+		return sec, err
+	}
+	for i := 13; i < len(rows); i++ {
+		row := rows[i]
+		if len(row) < 4 || row[0] == "" {
+			break
+		}
+		if !strings.Contains(row[0], ".") {
+			if len(row) < 5 {
+				return sec, errors.New("В ведомости отсутствует графа часов")
+			}
+			var h float64
+			parts := strings.Fields(row[4])
+			if len(parts) > 0 && parts[0] != "—" && parts[0] != "-" {
+				var err error
+				h, err = strconv.ParseFloat(strings.ReplaceAll(parts[0], ",", "."), 64)
+				if err != nil {
+					return sec, fmt.Errorf("Часы работы «%s»: %w", row[1], err)
+				}
+			}
+			sec.Hours += int64(math.Round(h * 100))
+			sec.Works = append(sec.Works, row[1])
+			continue
+		}
+		q, err := strconv.ParseFloat(strings.ReplaceAll(row[3], ",", "."), 64)
+		if err != nil {
+			return sec, err
+		}
+		m := models.ActMaterial{Name: row[1], Unit: row[2], Quantity: int64(math.Round(q * 1000))}
+		var stock models.WarehouseMaterial
+		err = tx.Model(&stock).Joins("JOIN agreement_workshops s ON s.id=warehouse_materials.workshop_id JOIN measurement_units u ON u.id=warehouse_materials.unit_id").Where("warehouse_materials.agreement_id=? AND s.name=? AND warehouse_materials.name=? AND u.name=?", a, doc.WorkshopName, m.Name, m.Unit).First(&stock).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return sec, err
+		}
+		if stock.ID != 0 {
+			m.Number = stock.NomenclatureNumber
+			if stock.UnitPriceKopecks > 0 {
+				m.Price = &stock.UnitPriceKopecks
+			}
+		}
+		identity := m.Number
+		if identity == "" {
+			identity = doc.WorkshopName + "|" + m.Name
+		}
+		m.Key = identity + "|" + m.Unit
+		sec.Materials = append(sec.Materials, m)
+	}
+	return sec, nil
+}
+
+// Стоимости хранятся в копейках, каждая строка округляется до копейки.
+func actAmount(quantity, price, scale int64) (int64, error) {
+	if quantity < 0 || price < 0 || (price > 0 && quantity > (math.MaxInt64-scale/2)/price) {
+		return 0, errors.New("Сумма вне допустимого диапазона")
+	}
+	return (quantity*price + scale/2) / scale, nil
+}
+
+func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.CompletedWorkAct, error) {
+	var act models.CompletedWorkAct
+	build := func(tx *gorm.DB) error {
+		if _, err := time.Parse("2006-01", in.Period); err != nil {
+			return errors.New("Выберите месяц")
+		}
+		if in.Rate < 0 {
+			return errors.New("Цена часа должна быть неотрицательной")
+		}
+		if save {
+			if strings.TrimSpace(in.Number) == "" || len(in.Documents) == 0 {
+				return errors.New("Укажите номер акта и выберите ведомости")
+			}
+			for _, d := range []string{in.Date, in.From, in.To} {
+				if _, err := time.Parse("2006-01-02", d); err != nil {
+					return errors.New("Проверьте даты акта")
+				}
+			}
+			if in.From > in.To {
+				return errors.New("Начало периода позже окончания")
+			}
+		}
+		s := models.ActSnapshot{Construction: in.Construction, Object: in.Object, Date: in.Date, From: in.From, To: in.To, Rate: in.Rate}
+		old := map[uint]models.ActSection{}
+		if id != 0 {
+			if err := tx.Where("agreement_id=?", a).First(&act, id).Error; err != nil {
+				return err
+			}
+			if save && act.Version != in.Version {
+				return errors.New("Акт изменился. Откройте его заново")
+			}
+			s.Contract, s.Customer, s.Signatures = act.Snapshot.Contract, act.Snapshot.Customer, act.Snapshot.Signatures
+			if in.Period == act.Period {
+				for _, sec := range act.Snapshot.Sections {
+					old[sec.DocumentID] = sec
+				}
+			}
+		} else {
+			var agreement models.Agreement
+			if err := tx.First(&agreement, a).Error; err != nil {
+				return err
+			}
+			s.Contract, s.Customer = agreement.Number, agreement.Customer
+			var err error
+			s.Signatures, err = ActSigners(tx, a)
+			if err != nil {
+				return err
+			}
+		}
+		seen := map[uint]bool{}
+		indexes := map[string]int{}
+		for i, docID := range in.Documents {
+			if seen[docID] {
+				return errors.New("Ведомость выбрана дважды")
+			}
+			seen[docID] = true
+			sec, ok := old[docID]
+			var err error
+			if !ok {
+				sec, err = actSource(tx, a, docID, in.Period)
+				if err != nil {
+					return err
+				}
+			}
+			sec.Amount, err = actAmount(sec.Hours, s.Rate, 100)
+			if err != nil {
+				return err
+			}
+			if sec.Amount > math.MaxInt64-s.Labor {
+				return errors.New("Сумма акта слишком велика")
+			}
+			s.Hours += sec.Hours
+			s.Labor += sec.Amount
+			s.Sections = append(s.Sections, sec)
+			for _, m := range sec.Materials {
+				idx, ok := indexes[m.Key]
+				if !ok {
+					idx = len(s.Materials)
+					indexes[m.Key] = idx
+					copy := m
+					copy.Quantity = 0
+					s.Materials = append(s.Materials, copy)
+				}
+				item := &s.Materials[idx]
+				item.Quantity += m.Quantity
+				item.Points = append(item.Points, fmt.Sprintf("п. %d — %s %s", i+1, strings.TrimRight(strings.TrimRight(workDecimal(m.Quantity, 3), "0"), "."), m.Unit))
+			}
+		}
+		oldPrices := map[string]*int64{}
+		for _, m := range act.Snapshot.Materials {
+			oldPrices[m.Key] = m.Price
+		}
+		for i := range s.Materials {
+			m := &s.Materials[i]
+			if p, ok := oldPrices[m.Key]; ok {
+				m.Price = p
+			}
+			if p, ok := in.Prices[m.Key]; ok {
+				m.Price = p
+			}
+			if m.Price != nil {
+				amount, err := actAmount(m.Quantity, *m.Price, 1000)
+				if err != nil {
+					return err
+				}
+				m.Amount = amount
+				if amount > math.MaxInt64-s.MaterialTotal {
+					return errors.New("Стоимость материалов слишком велика")
+				}
+				s.MaterialTotal += amount
+			}
+		}
+		if s.MaterialTotal > math.MaxInt64-s.Labor {
+			return errors.New("Сумма акта слишком велика")
+		}
+		s.Total = s.MaterialTotal + s.Labor
+		act.AgreementID, act.Number, act.Period, act.Snapshot = a, strings.TrimSpace(in.Number), in.Period, s
+		if save {
+			act.Version++
+			return tx.Save(&act).Error
+		}
+		return nil
+	}
+	var err error
+	if save {
+		err = WorkTransaction(db, a, build)
+	} else {
+		err = db.Transaction(build)
+	}
+	return act, err
+}

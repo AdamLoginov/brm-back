@@ -12,6 +12,21 @@ import (
 )
 
 // новый код chat: отдельные файлы ZIP, одинаковые номера в разных блоках, дробные часы.
+func checkSignerMerge(t *testing.T, file *excelize.File, sheet string, row int) {
+	t.Helper()
+	merges, err := file.GetMergeCells(sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, end := fmt.Sprintf("B%d", row), fmt.Sprintf("D%d", row)
+	for _, m := range merges {
+		if m.GetStartAxis() == start && m.GetEndAxis() == end {
+			return
+		}
+	}
+	t.Fatalf("missing signer merge %s:%s on %s", start, end, sheet)
+}
+
 func TestAllWorkPositionStatements(t *testing.T) {
 	f := newWorkFixture(t)
 	if _, err := BuildAllWorkOrderPositionStatements(f.db, f.a.ID, f.book.ID); err == nil {
@@ -335,8 +350,20 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int, settin
 	}
 	wantCells := map[string]string{"A3": "УТВЕРЖДАЮ:", "A4": settings.Approver.Position, "A5": settings.Approver.Name, "A7": `"____" ________________ 202_ г.`}
 	for i, signer := range signers {
+		checkSignerMerge(t, file, sheet, 26+delta+i)
 		wantCells[fmt.Sprintf("B%d", 26+delta+i)] = signer.Position
 		wantCells[fmt.Sprintf("F%d", 26+delta+i)] = signer.Name
+		for _, column := range []string{"B", "F"} { // новый код chat: обе ячейки каждой подписи
+			cell := fmt.Sprintf("%s%d", column, 26+delta+i)
+			id, err := file.GetCellStyle(sheet, cell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			style, err := file.GetStyle(id)
+			if err != nil || style.Font == nil || style.Font.Size != 9 {
+				t.Fatalf("expected 9 pt in %s, style %v, error %v", cell, style, err)
+			}
+		}
 	}
 	for cell, want := range wantCells {
 		if got, err := file.GetCellValue(sheet, cell); err != nil || got != want {
@@ -362,7 +389,10 @@ func checkStatementTableEnd(t *testing.T, file *excelize.File, count int, settin
 	}
 	wantMerges := map[string]bool{"A1:F1": true, "A9:F9": true, "A10:F10": true}
 	signerDelta := len(signers) - 4
-	for _, row := range []int{26 + delta, 31 + delta + signerDelta} {
+	lastTemplateMerge := 31 + delta + signerDelta
+	wantMerges[fmt.Sprintf("B%d:D%d", lastTemplateMerge, lastTemplateMerge)] = true
+	for i := range signers {
+		row := 26 + delta + i
 		wantMerges[fmt.Sprintf("B%d:D%d", row, row)] = true
 	}
 	for _, merge := range merges {

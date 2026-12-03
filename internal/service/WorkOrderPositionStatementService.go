@@ -20,15 +20,15 @@ import (
 var workPositionStatementTemplate []byte
 
 func BuildWorkOrderPositionStatement(db *gorm.DB, agreementID, bookID, positionID uint) (*excelize.File, error) {
-	return buildWorkOrderStatement(db, agreementID, bookID, positionID, 0)
+	return buildWorkOrderStatement(db, agreementID, bookID, positionID, 0, 0)
 }
 
 // новый код chat: ведомость работ блока без позиции.
 func BuildWorkOrderBlockStatement(db *gorm.DB, agreementID, bookID, blockID uint) (*excelize.File, error) {
-	return buildWorkOrderStatement(db, agreementID, bookID, 0, blockID)
+	return buildWorkOrderStatement(db, agreementID, bookID, 0, blockID, 0)
 }
 
-func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, blockID uint) (*excelize.File, error) {
+func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, blockID, shopID uint) (*excelize.File, error) {
 	var book WorkBookDetail
 	var position models.AgreementWorkPosition
 	var block models.AgreementWorkBlock
@@ -41,7 +41,7 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 		if err != nil {
 			return err
 		}
-		if positionID == 0 && blockID == 0 {
+		if positionID == 0 && blockID == 0 && shopID == 0 {
 			return gorm.ErrRecordNotFound
 		}
 		if positionID != 0 {
@@ -51,10 +51,13 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 		} else {
 			position.BlockID = blockID
 		} // новый код chat
-		if err = tx.Where("id = ? AND agreement_id = ?", position.BlockID, agreementID).First(&block).Error; err != nil {
-			return err
+		if position.BlockID != 0 {
+			if err = tx.Where("id = ? AND agreement_id = ?", position.BlockID, agreementID).First(&block).Error; err != nil {
+				return err
+			}
+			shopID = block.WorkshopID
 		}
-		if err = tx.Where("id = ? AND agreement_id = ?", block.WorkshopID, agreementID).First(&shop).Error; err != nil {
+		if err = tx.Where("id = ? AND agreement_id = ?", shopID, agreementID).First(&shop).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("agreement_id = ?", agreementID).Order("name, id").Find(&materials).Error; err != nil {
@@ -107,11 +110,22 @@ func fillWorkshopStatementSigners(f *excelize.File, sheet string, settings *mode
 	}
 	for i, signer := range signers {
 		row := firstRow + i
+		// новый код chat: одна общая ячейка B–D для должности каждого подписанта.
+		if err := f.MergeCell(sheet, fmt.Sprintf("B%d", row), fmt.Sprintf("D%d", row)); err != nil {
+			return 0, err
+		}
 		if err := f.SetCellStr(sheet, fmt.Sprintf("B%d", row), signer.Position); err != nil {
 			return 0, err
 		}
 		if err := f.SetCellStr(sheet, fmt.Sprintf("F%d", row), signer.Name); err != nil {
 			return 0, err
+		}
+		// новый код chat: шрифт должности и ФИО в нижнем блоке подписей.
+		for _, column := range []string{"B", "F"} {
+			cell := fmt.Sprintf("%s%d", column, row)
+			if _, err := setStatementSignerFont(f, sheet, cell); err != nil {
+				return 0, err
+			}
 		}
 	}
 	return len(signers) - templateRows, nil
@@ -125,43 +139,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	if err != nil {
 		return err
 	}
-	unitNames := map[uint]string{}
-	for _, u := range units {
-		unitNames[u.ID] = u.Name
-	}
-	type work struct {
-		name            string
-		unit            uint
-		quantity, hours int64
-		usage           map[uint]int64 // новый код chat: расход по каждой работе
-	}
-	groups := map[string]*work{}
-	for _, shift := range book.Shifts {
-		for _, task := range shift.Tasks {
-			if task.PositionID != position.ID || task.Accounted {
-				continue
-			}
-			if position.ID == 0 && task.BlockID != block.ID {
-				continue
-			} // новый код chat: не смешиваем работы разных блоков
-			key := fmt.Sprintf("%s\x00%d", strings.ToLower(strings.Join(strings.Fields(task.Name), " ")), task.UnitID)
-			if groups[key] == nil {
-				groups[key] = &work{name: task.Name, unit: task.UnitID, usage: make(map[uint]int64)}
-			}
-			for _, m := range task.Materials {
-				groups[key].usage[m.MaterialID] += m.QuantityThousandths
-			}
-			groups[key].quantity += workQuantityThousandths(task.WorkOrderTask) // новый код chat
-			if !task.HoursNotSpecified {
-				groups[key].hours += task.HoursHundredths
-			}
-		}
-	}
-	keys := []string{}
-	for key := range groups {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	lines := statementLines(book, position, block, shop, units, materials)
 	var writeErr error
 	check := func(err error) {
 		if writeErr == nil {
@@ -170,10 +148,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	}
 	// --------- новый код chat: оставляем по одной строке с границами на каждую работу.
 	const firstWorkRow, lastTemplateWorkRow = 14, 22
-	lastWorkRow := firstWorkRow + len(keys) - 1
-	for _, item := range groups {
-		lastWorkRow += len(item.usage)
-	}
+	lastWorkRow := firstWorkRow + len(lines) - 1
 	rowDelta := lastWorkRow - lastTemplateWorkRow
 	for row := lastTemplateWorkRow; row > lastWorkRow; row-- {
 		if err := f.RemoveRow(sheet, row); err != nil {
@@ -188,19 +163,7 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	// --------- конец нового кода chat
 	lastDay := time.Date(book.Year, time.Month(book.Month)+1, 0, 0, 0, 0, 0, time.UTC)
 	check(f.SetCellStr(sheet, "A9", "ВЕДОМОСТЬ ОБЪЕМОВ РАБОТ от "+lastDay.Format("02.01.2006")+"г."))
-	// Убираем повторяющиеся префиксы из названий справочников: «Цех 1» -> «Цех № 1».
-	label := func(name, prefix string) string {
-		pattern := regexp.MustCompile(`(?i)^` + prefix + `\s*(?:№\s*)?`)
-		value := strings.TrimSpace(pattern.ReplaceAllString(strings.TrimSpace(name), ""))
-		if value == "" {
-			return strings.TrimSpace(name)
-		} // новый код chat: название без номера тоже допустимо
-		return prefix + " № " + value
-	}
-	heading := fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s. %s. Поз. № %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"), position.Name, position.Number)
-	if position.ID == 0 {
-		heading = fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"))
-	} // новый код chat
+	heading := statementHeading(position, block, shop)
 	check(f.SetCellStr(sheet, "A10", heading))
 	height := float64((len([]rune(heading))/85 + 1) * 18)
 	if height < 45.6 {
@@ -212,11 +175,8 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 	check(f.SetRowHeight(sheet, 10, height))
 	// новый код chat: работы получают целые номера, материалы — текстовые номера вида 11.1.
 	row := firstWorkRow
-	writeRow := func(number any, name string, unitID uint, quantity int64, hours, note string) {
-		unit := unitNames[unitID]
-		if unit == "" {
-			unit = "—"
-		}
+	for _, line := range lines {
+		number, name, unit, quantity, hours, note := line.number, line.name, line.unit, line.quantity, line.hours, line.note
 		values := []interface{}{number, name, unit, float64(quantity) / 1000, hours, note}
 		check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values))
 		if note != "" {
@@ -249,18 +209,6 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		}
 		check(f.SetRowHeight(sheet, row, h))
 		row++
-	}
-	for index, key := range keys {
-		item := groups[key]
-		hoursText := strings.TrimRight(strings.TrimRight(workDecimal(item.hours, 2), "0"), ".")
-		writeRow(index+1, item.name, item.unit, item.quantity, strings.ReplaceAll(hoursText, ".", ",")+" чел. час", "")
-		materialIndex := 0
-		for _, material := range materials {
-			if amount, ok := item.usage[material.ID]; ok {
-				materialIndex++
-				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", "Материалы заказчика")
-			}
-		}
 	}
 	// новый код chat: область печати заканчивается после сдвинутого блока подписей.
 	for _, name := range f.GetDefinedName() {
@@ -387,3 +335,94 @@ func workStatementFilename(block, number, name string) string {
 }
 
 // --------- конец нового кода chat
+
+// новый код chat: строки и заголовок используются и для проверки актуальности без Excel.
+type statementLine struct {
+	number      any
+	name, unit  string
+	quantity    int64
+	hours, note string
+}
+
+func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit, materials []models.WarehouseMaterial) []statementLine {
+	unitNames := map[uint]string{}
+	for _, u := range units {
+		unitNames[u.ID] = u.Name
+	}
+	type work struct {
+		name            string
+		unit            uint
+		quantity, hours int64
+		usage           map[uint]int64 // новый код chat: расход по каждой работе
+	}
+	groups := map[string]*work{}
+	for _, shift := range book.Shifts {
+		if block.ID == 0 && shift.WorkshopID != shop.ID { // новый код chat: нераспределённые работы только выбранного цеха
+			continue
+		}
+		for _, task := range shift.Tasks {
+			if task.PositionID != position.ID || task.Accounted {
+				continue
+			}
+			if position.ID == 0 && task.BlockID != block.ID {
+				continue
+			} // новый код chat: не смешиваем работы разных блоков
+			key := fmt.Sprintf("%s\x00%d", strings.ToLower(strings.Join(strings.Fields(task.Name), " ")), task.UnitID)
+			if groups[key] == nil {
+				groups[key] = &work{name: task.Name, unit: task.UnitID, usage: make(map[uint]int64)}
+			}
+			for _, m := range task.Materials {
+				groups[key].usage[m.MaterialID] += m.QuantityThousandths
+			}
+			groups[key].quantity += workQuantityThousandths(task.WorkOrderTask) // новый код chat
+			if !task.HoursNotSpecified {
+				groups[key].hours += task.HoursHundredths
+			}
+		}
+	}
+	keys := []string{}
+	for key := range groups {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	lines := []statementLine{}
+	writeRow := func(number any, name string, unitID uint, quantity int64, hours, note string) {
+		unit := unitNames[unitID]
+		if unit == "" {
+			unit = "—"
+		}
+		lines = append(lines, statementLine{number, name, unit, quantity, hours, note})
+	}
+	for index, key := range keys {
+		item := groups[key]
+		hoursText := strings.TrimRight(strings.TrimRight(workDecimal(item.hours, 2), "0"), ".")
+		writeRow(index+1, item.name, item.unit, item.quantity, strings.ReplaceAll(hoursText, ".", ",")+" чел. час", "")
+		materialIndex := 0
+		for _, material := range materials {
+			if amount, ok := item.usage[material.ID]; ok {
+				materialIndex++
+				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", "Материалы заказчика")
+			}
+		}
+	}
+	return lines
+}
+func statementHeading(position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop) string {
+	// Убираем повторяющиеся префиксы из названий справочников: «Цех 1» -> «Цех № 1».
+	label := func(name, prefix string) string {
+		pattern := regexp.MustCompile(`(?i)^` + prefix + `\s*(?:№\s*)?`)
+		value := strings.TrimSpace(pattern.ReplaceAllString(strings.TrimSpace(name), ""))
+		if value == "" {
+			return strings.TrimSpace(name)
+		} // новый код chat: название без номера тоже допустимо
+		return prefix + " № " + value
+	}
+	heading := fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s. %s. Поз. № %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"), position.Name, position.Number)
+	if position.ID == 0 {
+		heading = fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"))
+	} // новый код chat
+	if block.ID == 0 {
+		heading = fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s.", label(shop.Name, "Цех"))
+	}
+	return heading
+}

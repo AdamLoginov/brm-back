@@ -29,6 +29,8 @@ func InitDB() {
 		panic(err)
 	}
 	DB.AutoMigrate(
+		&models.CompletedWorkAct{}, &models.ActSignerSettings{}, // новый код chat
+		&models.WorkStatementDocument{}, // новый код chat: снимки ведомостей
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
 		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
 		&models.WarehouseMaterial{}, &models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat

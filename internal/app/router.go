@@ -8,6 +8,17 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	// новый код chat: акты выполненных работ и их подписанты
+	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/acts","POST /api/agreements/{id}/work-orders/acts","GET /api/agreements/{id}/work-orders/acts/signers","PUT /api/agreements/{id}/work-orders/acts/signers","POST /api/agreements/{id}/work-orders/acts/preview","GET /api/agreements/{id}/work-orders/acts/{actId}","PUT /api/agreements/{id}/work-orders/acts/{actId}","DELETE /api/agreements/{id}/work-orders/acts/{actId}","POST /api/agreements/{id}/work-orders/acts/{actId}/preview","GET /api/agreements/{id}/work-orders/acts/{actId}/excel"}{
+		mux.HandleFunc(pattern,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
+	}
+	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/create-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
+	mux.HandleFunc("GET /api/agreements/{id}/work-orders/statement-documents/export", middleware.AuthMiddleware(handlers.WorkStatementExportHandler)) // новый код chat
+	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/refresh-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
+	// новый код chat: документы по ведомостям объёмов
+	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/statement-documents", "POST /api/agreements/{id}/work-orders/statement-documents", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}", "DELETE /api/agreements/{id}/work-orders/statement-documents/{documentId}", "POST /api/agreements/{id}/work-orders/statement-documents/{documentId}/refresh", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}/excel"} {
+		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler))
+	}
 	mux.HandleFunc("GET /api/activity-log", middleware.AuthMiddleware(handlers.ActivityLogHandler)) // новый код chat: журнал для вошедших пользователей
 	mux.HandleFunc("GET /api/activity-log/{id}/changes", middleware.AuthMiddleware(handlers.ActivityChangesHandler)) // новый код chat
 	mux.HandleFunc("GET /api/dashboard", middleware.AuthMiddleware(handlers.DashboardHandler)) // новый код chat
