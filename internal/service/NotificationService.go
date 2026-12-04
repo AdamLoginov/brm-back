@@ -95,13 +95,20 @@ func saveTaskUsers(tx *gorm.DB, task *models.Task, users []models.User) error {
 // --------- новый код chat: календарная дата без преобразований часового пояса
 var ErrTaskDueDate = errors.New("Укажите корректный срок выполнения в формате ГГГГ-ММ-ДД")
 
-func validateTaskDueDate(value string) error {
+// новый код chat: календарный срок проверяется по московскому времени.
+var ErrTaskDueDatePast = errors.New("Срок выполнения не может быть раньше сегодняшней даты")
+var taskTimeZone = time.FixedZone("Europe/Moscow", 3*60*60)
+
+func validateTaskDueDate(value, previous string) error {
 	if value == "" {
 		return nil
 	}
 	date, err := time.Parse("2006-01-02", value)
 	if err != nil || date.Year() < 1 || date.Format("2006-01-02") != value {
 		return ErrTaskDueDate
+	}
+	if value != previous && value < time.Now().In(taskTimeZone).Format("2006-01-02") {
+		return ErrTaskDueDatePast
 	}
 	return nil
 }
@@ -110,7 +117,7 @@ func validateTaskDueDate(value string) error {
 func CreateTaskWithNotifications(db *gorm.DB, actorID uint, input models.Task, files ...func(*gorm.DB, uint) error) (models.Task, error) {
 	taskNotificationMutex.Lock()
 	defer taskNotificationMutex.Unlock()
-	if err := validateTaskDueDate(input.DueDate); err != nil {
+	if err := validateTaskDueDate(input.DueDate, ""); err != nil {
 		return models.Task{}, err
 	} // новый код chat
 	task := models.Task{Message: input.Message, FromUserID: actorID, Priority: input.Priority, DueDate: input.DueDate}
@@ -171,7 +178,7 @@ func UpdateTaskWithNotifications(db *gorm.DB, actorID uint, input models.Task, c
 		}
 		task.Status = nextStatus
 		if !completeOnly {
-			if err := validateTaskDueDate(input.DueDate); err != nil {
+			if err := validateTaskDueDate(input.DueDate, previousDueDate); err != nil {
 				return err
 			} // новый код chat
 			task.DueDate = input.DueDate // новый код chat: пустая строка снимает срок

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"github.com/xuri/excelize/v2"
 	"project/internal/models"
+	"strings"
 	"testing"
 )
 
@@ -27,6 +28,54 @@ func TestCompletedWorkAct(t *testing.T) {
 	}
 	if act.Snapshot.Hours != 1200 || len(act.Snapshot.Materials) != 1 || act.Snapshot.Materials[0].Quantity != 80125 {
 		t.Fatal(act.Snapshot)
+	}
+	// новый код chat: старые дубли видны, новые запрещены, снятие связи освобождает ведомость.
+	if _, err := MakeCompletedAct(f.db, f.a.ID, 0, in, true); err == nil || !strings.Contains(err.Error(), "№ 24 от 29.02.2028") {
+		t.Fatal("неверная проверка занятой ведомости", err)
+	}
+	legacy := act
+	legacy.ID = 0
+	legacy.Number = "25"
+	if err := f.db.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	list := []models.WorkStatementDocument{doc}
+	if err := AttachStatementActs(f.db, f.a.ID, list); err != nil || len(list[0].Acts) != 2 || list[0].Acts[1].ID != legacy.ID {
+		t.Fatal(list[0].Acts, err)
+	}
+	in.Version = act.Version
+	act, err = MakeCompletedAct(f.db, f.a.ID, act.ID, in, true)
+	if err != nil {
+		t.Fatal("редактирование исторического акта", err)
+	}
+	if err := f.db.Delete(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
+	second := doc
+	second.ID = 0
+	second.Kind = "shop"
+	second.SourceID = f.shop.ID
+	if err := f.db.Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	move := in
+	move.Version = act.Version
+	move.Documents = []uint{second.ID}
+	act, err = MakeCompletedAct(f.db, f.a.ID, act.ID, move, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused, err := MakeCompletedAct(f.db, f.a.ID, 0, in, true)
+	if err != nil {
+		t.Fatal("ведомость не освободилась после редактирования", err)
+	}
+	if err := f.db.Delete(&reused).Error; err != nil {
+		t.Fatal(err)
+	}
+	in.Version = act.Version
+	act, err = MakeCompletedAct(f.db, f.a.ID, act.ID, in, true)
+	if err != nil {
+		t.Fatal("ведомость не освободилась после удаления акта", err)
 	}
 	price := int64(10000)
 	in.Prices = map[string]*int64{act.Snapshot.Materials[0].Key: &price}

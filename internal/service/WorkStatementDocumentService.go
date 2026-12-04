@@ -2,14 +2,25 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
 	"project/internal/models"
 )
+
+// новый код chat: прежние снимки без номера сохраняют свой заголовок.
+func numberedStatementTitle(title string, number uint) string {
+	if number == 0 {
+		return title
+	}
+	return strings.Replace(title, " от ", fmt.Sprintf(" № %d от ", number), 1)
+}
 
 func statementSnapshot(db *gorm.DB, doc *models.WorkStatementDocument) (*excelize.File, string, string, error) {
 	var position, block, shop uint
@@ -27,7 +38,18 @@ func statementSnapshot(db *gorm.DB, doc *models.WorkStatementDocument) (*exceliz
 	if err != nil {
 		return nil, "", "", err
 	}
-	rows, err := file.GetRows(file.GetSheetName(0))
+	sheetName := file.GetSheetName(0)
+	if doc.Number != 0 {
+		title, err := file.GetCellValue(sheetName, "A9")
+		if err == nil {
+			err = file.SetCellStr(sheetName, "A9", numberedStatementTitle(title, doc.Number))
+		}
+		if err != nil {
+			file.Close()
+			return nil, "", "", err
+		}
+	}
+	rows, err := file.GetRows(sheetName)
 	if err != nil {
 		file.Close()
 		return nil, "", "", err
@@ -61,8 +83,74 @@ func SaveStatementDocument(db *gorm.DB, doc *models.WorkStatementDocument, refre
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}
+			if doc.Number != 0 {
+				if err := checkStatementNumber(tx, doc.AgreementID, 0, doc.Number); err != nil {
+					return err
+				}
+			}
 		}
 		return writeStatementSnapshot(tx, doc, refresh)
+	})
+}
+
+// новый код chat: проверка под блокировкой договора, общей для создания и перенумерации.
+func checkStatementNumber(tx *gorm.DB, agreement, id, number uint) error {
+	var other models.WorkStatementDocument
+	res := tx.Select("id,title").Where("agreement_id = ? AND number = ? AND id <> ?", agreement, number, id).Limit(1).Find(&other)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected > 0 {
+		return fmt.Errorf("Номер %d уже занят: %s", number, other.Title)
+	}
+	return nil
+}
+
+func RenumberStatement(db *gorm.DB, agreement, id, number uint) error {
+	if number == 0 {
+		return errors.New("Введите положительный номер ведомости")
+	}
+	return WorkTransaction(db, agreement, func(tx *gorm.DB) error {
+		var doc models.WorkStatementDocument
+		if err := tx.Where("agreement_id = ?", agreement).First(&doc, id).Error; err != nil {
+			return err
+		}
+		if err := checkStatementNumber(tx, agreement, id, number); err != nil {
+			return err
+		}
+		if doc.Number == number {
+			return nil
+		}
+		var rows [][]string
+		if err := json.Unmarshal([]byte(doc.Sheet), &rows); err != nil {
+			return err
+		}
+		if len(rows) < 10 || len(rows[8]) == 0 || len(rows[9]) == 0 {
+			return errors.New("В сохранённой ведомости отсутствует заголовок")
+		}
+		_, date, ok := strings.Cut(rows[8][0], " от ")
+		if !ok {
+			return errors.New("В заголовке ведомости отсутствует дата")
+		}
+		title := numberedStatementTitle("ВЕДОМОСТЬ ОБЪЕМОВ РАБОТ от "+date, number)
+		file, err := excelize.OpenReader(bytes.NewReader(doc.Workbook))
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		if err = file.SetCellStr(file.GetSheetName(0), "A9", title); err != nil {
+			return err
+		}
+		buf, err := file.WriteToBuffer()
+		if err != nil {
+			return err
+		}
+		rows[8][0] = title
+		sheet, err := json.Marshal(rows)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&doc).Updates(map[string]any{"number": number, "sheet": string(sheet), "title": title + " · " + rows[9][0], "workbook": buf.Bytes()}).Error
 	})
 }
 
@@ -99,7 +187,7 @@ type StatementBatchResult struct {
 	DocumentID uint `json:"document_id"`
 }
 
-func CreateBookStatements(db *gorm.DB, agreement, bookID uint) (StatementBatchResult, error) {
+func CreateBookStatements(db *gorm.DB, agreement, bookID, firstNumber uint) (StatementBatchResult, error) {
 	result := StatementBatchResult{}
 	err := WorkTransaction(db, agreement, func(tx *gorm.DB) error {
 		book, err := LoadWorkBook(tx, agreement, bookID)
@@ -119,6 +207,15 @@ func CreateBookStatements(db *gorm.DB, agreement, bookID uint) (StatementBatchRe
 			existing[s] = true
 		}
 		seen := map[source]bool{}
+		var numbers []uint
+		if err := tx.Model(&models.WorkStatementDocument{}).Where("agreement_id = ? AND number > 0", agreement).Pluck("number", &numbers).Error; err != nil {
+			return err
+		}
+		taken := make(map[uint64]bool, len(numbers))
+		for _, n := range numbers {
+			taken[uint64(n)] = true
+		}
+		next := uint64(firstNumber)
 		for _, shift := range book.Shifts {
 			for _, task := range shift.Tasks {
 				if task.Accounted {
@@ -138,7 +235,14 @@ func CreateBookStatements(db *gorm.DB, agreement, bookID uint) (StatementBatchRe
 					result.Existing++
 					continue
 				}
-				doc := models.WorkStatementDocument{AgreementID: agreement, BookID: bookID, Kind: s.Kind, SourceID: s.SourceID}
+				for taken[next] {
+					next++
+				}
+				if next == 0 || next > 4294967295 {
+					return errors.New("Нет доступного номера в указанном диапазоне")
+				}
+				doc := models.WorkStatementDocument{AgreementID: agreement, BookID: bookID, Kind: s.Kind, SourceID: s.SourceID, Number: uint(next)}
+				next++
 				if err := writeStatementSnapshot(tx, &doc, false); err != nil {
 					return err
 				}
@@ -171,6 +275,45 @@ func statementLabels(db *gorm.DB, doc *models.WorkStatementDocument) error {
 	}
 	doc.WorkshopName, doc.BlockName, doc.PositionLabel, doc.Period = labels.WorkshopName, labels.BlockName, labels.PositionLabel, labels.Period
 	return nil
+}
+
+// новый код chat: считаем строки сохранённого листа без открытия файла Excel.
+func StatementStatistics(sheet string) (*models.StatementStatistics, error) {
+	var rows [][]string
+	if err := json.Unmarshal([]byte(sheet), &rows); err != nil {
+		return nil, err
+	}
+	stats := new(models.StatementStatistics)
+	names := map[string]bool{}
+	for i := 13; i < len(rows); i++ {
+		row := rows[i]
+		if len(row) < 2 {
+			break
+		}
+		if strings.Contains(row[0], ".") || (len(row) > 5 && strings.EqualFold(strings.TrimSpace(row[5]), "Материалы заказчика")) {
+			name := strings.ToLower(strings.Join(strings.Fields(row[1]), " "))
+			if name != "" {
+				names[name] = true
+			}
+			continue
+		}
+		if _, err := strconv.ParseUint(row[0], 10, 32); err != nil {
+			break
+		}
+		stats.Works++
+		if len(row) > 4 {
+			hours := strings.TrimSpace(strings.TrimSuffix(row[4], "чел. час"))
+			if hours != "" && hours != "—" && hours != "-" {
+				value, err := strconv.ParseFloat(strings.ReplaceAll(hours, ",", "."), 64)
+				if err != nil {
+					return nil, fmt.Errorf("Часы работы «%s»: %w", row[1], err)
+				}
+				stats.Hours += value
+			}
+		}
+	}
+	stats.Materials = len(names)
+	return stats, nil
 }
 
 func ListStatementSources(db *gorm.DB, agreement uint, refresh bool) ([]models.WorkStatementDocument, int, error) {
@@ -206,6 +349,10 @@ func ListStatementSources(db *gorm.DB, agreement uint, refresh bool) ([]models.W
 				updated++
 			}
 			doc.Workbook = nil
+			doc.Stats, err = StatementStatistics(doc.Sheet)
+			if err != nil {
+				return err
+			}
 			doc.Sheet = ""
 		}
 		return nil

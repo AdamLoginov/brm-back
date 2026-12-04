@@ -13,6 +13,40 @@ import (
 	"time"
 )
 
+// новый код chat: сохранённые разделы актов определяют занятость ведомости.
+func statementActLinks(db *gorm.DB, agreement uint) (map[uint][]models.StatementActLink, error) {
+	var rows []struct {
+		DocumentID              uint
+		models.StatementActLink `gorm:"embedded"`
+	}
+	err := db.Raw(`SELECT DISTINCT json_extract(s.value,'$.document_id') AS document_id,
+		a.id, a.number, json_extract(a.snapshot,'$.date') AS date
+		FROM completed_work_acts a, json_each(a.snapshot,'$.sections') s
+		WHERE a.agreement_id=? ORDER BY a.id`, agreement).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	links := make(map[uint][]models.StatementActLink)
+	for _, row := range rows {
+		links[row.DocumentID] = append(links[row.DocumentID], row.StatementActLink)
+	}
+	return links, nil
+}
+
+func AttachStatementActs(db *gorm.DB, agreement uint, list []models.WorkStatementDocument) error {
+	if len(list) == 0 {
+		return nil
+	}
+	links, err := statementActLinks(db, agreement)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].Acts = links[list[i].ID]
+	}
+	return nil
+}
+
 type ActInput struct {
 	Number       string            `json:"number"`
 	Period       string            `json:"period"`
@@ -169,6 +203,10 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 			}
 		}
 		seen := map[uint]bool{}
+		links, err := statementActLinks(tx, a)
+		if err != nil {
+			return err
+		}
 		indexes := map[string]int{}
 		for i, docID := range in.Documents {
 			if seen[docID] {
@@ -178,6 +216,15 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 			sec, ok := old[docID]
 			var err error
 			if !ok {
+				if owners := links[docID]; len(owners) > 0 {
+					owner := owners[0]
+					date, err := time.Parse("2006-01-02", owner.Date)
+					display := owner.Date
+					if err == nil {
+						display = date.Format("02.01.2006")
+					}
+					return fmt.Errorf("Ведомость уже включена в акт № %s от %s", owner.Number, display)
+				}
 				sec, err = actSource(tx, a, docID, in.Period)
 				if err != nil {
 					return err

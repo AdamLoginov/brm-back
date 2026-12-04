@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -275,6 +276,130 @@ func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.Empl
 		return nil, err
 	}
 	return &doc, nil
+}
+
+// новый код chat: смена категории одного документа с сохранением его ID.
+func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint) error {
+	FileStorageMutex.Lock()
+	defer FileStorageMutex.Unlock()
+	batch := &FileStorageBatch{}
+	defer batch.Close()
+	var obsolete string
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var doc models.EmployeeDocuments
+		if err := tx.First(&doc, id).Error; err != nil {
+			return err
+		}
+		var category models.CategoryEmployeeDocument
+		if err := tx.First(&category, categoryID).Error; err != nil {
+			return err
+		}
+		if doc.CategoryEmployeeDocumentID == categoryID {
+			return nil
+		}
+		return relocateEmployeeDocument(tx, batch, doc, category, author, &obsolete)
+	})
+	if err != nil {
+		return err
+	}
+	batch.Commit()
+	clearDocumentPath(obsolete)
+	return nil
+}
+
+// новый код chat: одинаковые правила размещения при смене категории и её названия.
+func relocateEmployeeDocument(tx *gorm.DB, batch *FileStorageBatch, doc models.EmployeeDocuments, category models.CategoryEmployeeDocument, author uint, obsolete *string) error {
+	var employee models.EmployeeCard
+	if err := tx.Unscoped().First(&employee, doc.EmployeeCardID).Error; err != nil {
+		return err
+	}
+	key := EmployeeDocumentKey(employee, category, doc)
+	target, err := StoragePath(key)
+	if err != nil {
+		return err
+	}
+	updates := map[string]any{"category_employee_document_id": category.ID, "file_path": target}
+	if doc.StoredFileID == nil {
+		// Старый путь может использоваться другими записями до миграции.
+		stored, err := batch.Copy(tx, doc.FilePath, key, doc.FileName, "employee", author)
+		if err != nil {
+			return err
+		}
+		updates["stored_file_id"] = stored.ID
+	} else {
+		var stored models.StoredFile
+		if err := tx.First(&stored, *doc.StoredFileID).Error; err != nil {
+			return err
+		}
+		if key != stored.StorageKey {
+			source, err := StoragePath(stored.StorageKey)
+			if err != nil {
+				return err
+			}
+			if err := batch.publish(source, key, stored.SHA256); err != nil {
+				return err
+			}
+			if err := tx.Model(&stored).Update("storage_key", key).Error; err != nil {
+				return err
+			}
+			if !strings.EqualFold(source, target) {
+				*obsolete = source
+			}
+		}
+	}
+	return tx.Model(&doc).Updates(updates).Error
+}
+
+func clearDocumentPath(obsolete string) {
+	if obsolete != "" {
+		if err := os.Remove(obsolete); err != nil {
+			log.Printf("Очистка прежнего пути документа: %v", err)
+		}
+	}
+}
+
+// новый код chat: название и все новые пути фиксируются одной транзакцией.
+func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, author uint) error {
+	FileStorageMutex.Lock()
+	defer FileStorageMutex.Unlock()
+	batch := &FileStorageBatch{}
+	defer batch.Close()
+	var obsolete []string
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var category models.CategoryEmployeeDocument
+		if err := tx.First(&category, id).Error; err != nil {
+			return err
+		}
+		if category.CategoryName == name {
+			return nil
+		}
+		if err := tx.Model(&category).Update("category_name", name).Error; err != nil {
+			return err
+		}
+		category.CategoryName = name
+		var docs []models.EmployeeDocuments
+		if err := tx.Where("category_employee_document_id = ?", id).Find(&docs).Error; err != nil {
+			return err
+		}
+		for _, doc := range docs {
+			var old string
+			if err := relocateEmployeeDocument(tx, batch, doc, category, author, &old); err != nil {
+				return err
+			}
+			if old != "" {
+				obsolete = append(obsolete, old)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	batch.Commit()
+	for _, path := range obsolete {
+		clearDocumentPath(path)
+	}
+	return nil
 }
 
 func SaveMailAttachment(tx *gorm.DB, b *FileStorageBatch, original string, reader io.Reader, direction string, author uint) (models.Attachment, error) {

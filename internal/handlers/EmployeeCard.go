@@ -207,6 +207,67 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 
 // --------- конец нового кода chat
 
+// новый код chat: редактирование категории загруженного документа.
+func UpdateEmployeeCardDocumentCategoryHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	var input struct {
+		CategoryID uint `json:"category_employee_document_id"`
+	}
+	if err != nil || id == 0 {
+		http.Error(w, "Некорректный документ", 400)
+		return
+	}
+	if !workDecode(w, r, &input) {
+		return
+	}
+	if input.CategoryID == 0 {
+		http.Error(w, "Выберите категорию", 400)
+		return
+	}
+	err = service.ChangeEmployeeDocumentCategory(database.ForRequest(r), uint(id), input.CategoryID, middleware.CurrentUserID(r))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, "Документ или категория не найдены", 404)
+		return
+	}
+	if err != nil {
+		log.Printf("Изменение категории документа %d: %v", id, err)
+		http.Error(w, "Не удалось изменить категорию документа", 500)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// новый код chat: переименование существующей категории в справочнике.
+func RenameEmployeeDocumentCategoryHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		http.Error(w, "Некорректная категория", 400)
+		return
+	}
+	var input struct {
+		Name string `json:"category_name"`
+	}
+	if !workDecode(w, r, &input) {
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		http.Error(w, "Введите название категории", 400)
+		return
+	}
+	err = service.RenameEmployeeDocumentCategory(database.ForRequest(r), uint(id), name, middleware.CurrentUserID(r))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, "Запись не найдена", 404)
+		return
+	}
+	if err != nil {
+		log.Printf("Переименование категории %d: %v", id, err)
+		http.Error(w, "Не удалось переименовать категорию. Проверьте доступность файлов документов.", 500)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func DeleteEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 	var documentId = r.PathValue("id")
 

@@ -41,6 +41,68 @@ func fixtureEmployee(t *testing.T, db *gorm.DB) (models.EmployeeCard, models.Cat
 	}
 	return employee, category
 }
+
+// новый код chat: переименование для нескольких сотрудников, включая откат всей операции.
+func TestRenameEmployeeDocumentCategory(t *testing.T) {
+	db := storageTestDB(t)
+	first, category := fixtureEmployee(t, db)
+	second := models.EmployeeCard{Name: "Пётр"}
+	if err := db.Create(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	var docs []*models.EmployeeDocuments
+	for _, emp := range []models.EmployeeCard{first, second} {
+		batch := &FileStorageBatch{}
+		defer batch.Close()
+		doc, err := SaveEmployeeDocument(db, batch, emp, category, "пример.pdf", strings.NewReader(emp.Name), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch.Commit()
+		docs = append(docs, doc)
+	}
+	path := docs[1].FilePath
+	if err := os.Rename(path, path+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1); err == nil {
+		t.Fatal("expected missing file error")
+	}
+	var saved models.CategoryEmployeeDocument
+	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != category.CategoryName {
+		t.Fatal(saved, err)
+	}
+	if _, err := os.Stat(docs[0].FilePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".bak", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != "Диплом" {
+		t.Fatal(saved, err)
+	}
+	for i, emp := range []models.EmployeeCard{first, second} {
+		var doc models.EmployeeDocuments
+		if err := db.First(&doc, docs[i].ID).Error; err != nil || doc.CategoryEmployeeDocumentID != category.ID {
+			t.Fatal(doc, err)
+		}
+		location, err := FileLocation(db, doc.StoredFileID, doc.FilePath)
+		if err != nil || location != doc.FilePath || filepath.Base(filepath.Dir(location)) != "Диплом" {
+			t.Fatal(location, err)
+		}
+		content, err := os.ReadFile(location)
+		if err != nil || string(content) != emp.Name {
+			t.Fatal(string(content), err)
+		}
+		if _, err = os.Stat(docs[i].FilePath); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestStoragePathsAndRollback(t *testing.T) {
 	db := storageTestDB(t)
 	for _, key := range []string{"../escape", "../../etc/passwd", "..\\escape", ""} {
@@ -73,6 +135,61 @@ func TestStoragePathsAndRollback(t *testing.T) {
 	db.Model(&models.StoredFile{}).Count(&count)
 	if count != 0 {
 		t.Fatal("metadata survived rollback")
+	}
+}
+
+// новый код chat: смена категории сохраняет ссылку и содержимое, коллизия откатывается.
+func TestChangeEmployeeDocumentCategory(t *testing.T) {
+	db := storageTestDB(t)
+	employee, category := fixtureEmployee(t, db)
+	photo := models.CategoryEmployeeDocument{CategoryName: "Фото"}
+	if err := db.Create(&photo).Error; err != nil {
+		t.Fatal(err)
+	}
+	batch := &FileStorageBatch{}
+	defer batch.Close()
+	doc, err := SaveEmployeeDocument(db, batch, employee, category, "пример.pdf", strings.NewReader("document"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Commit()
+	old := doc.FilePath
+	target, err := StoragePath(EmployeeDocumentKey(employee, photo, *doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(target, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = ChangeEmployeeDocumentCategory(db, doc.ID, photo.ID, 1); err == nil {
+		t.Fatal("expected collision")
+	}
+	var saved models.EmployeeDocuments
+	if err = db.First(&saved, doc.ID).Error; err != nil || saved.CategoryEmployeeDocumentID != category.ID {
+		t.Fatal(saved, err)
+	}
+	if err = os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err = ChangeEmployeeDocumentCategory(db, doc.ID, photo.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.First(&saved, doc.ID).Error; err != nil || saved.CategoryEmployeeDocumentID != photo.ID || saved.FilePath != target {
+		t.Fatal(saved, err)
+	}
+	path, err := FileLocation(db, saved.StoredFileID, saved.FilePath)
+	if err != nil || path != target {
+		t.Fatal(path, err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil || string(content) != "document" {
+		t.Fatal(string(content), err)
+	}
+	if _, err = os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("old path still exists", err)
 	}
 }
 func TestStorageRenameAndCollision(t *testing.T) {

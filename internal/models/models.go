@@ -334,6 +334,8 @@ type CategorySuppliers struct {
 
 type ManagerCard struct {
 	gorm.Model
+	Position string `json:"position" gorm:"default:''"` // новый код chat: должность представителя поставщика
+	Comment string `json:"comment" gorm:"default:''"` // новый код chat
 	FullName    string  `json:"full_name"`
 	Email       string  `gorm:"not null" json:"email"`
 	PhoneNumber string  `json:"phone_number"`

@@ -93,7 +93,7 @@ func (src *statementSources) status(tx *gorm.DB, doc *models.WorkStatementDocume
 		settings = &models.WorkshopStatementSigners{}
 	}
 	lastDay := time.Date(book.Year, time.Month(book.Month)+1, 0, 0, 0, 0, 0, time.UTC)
-	if cell(8, 0) != "ВЕДОМОСТЬ ОБЪЕМОВ РАБОТ от "+lastDay.Format("02.01.2006")+"г." || cell(9, 0) != statementHeading(position, block, shop) || cell(3, 0) != settings.Approver.Position || cell(4, 0) != settings.Approver.Name {
+	if cell(8, 0) != numberedStatementTitle("ВЕДОМОСТЬ ОБЪЕМОВ РАБОТ от "+lastDay.Format("02.01.2006")+"г.", doc.Number) || cell(9, 0) != statementHeading(position, block, shop) || cell(3, 0) != settings.Approver.Position || cell(4, 0) != settings.Approver.Name {
 		return "changed", nil
 	}
 	lines := statementLines(book, position, block, shop, src.units, src.materials)

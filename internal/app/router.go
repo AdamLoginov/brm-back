@@ -12,6 +12,7 @@ func NewRouter() http.Handler {
 	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/acts","POST /api/agreements/{id}/work-orders/acts","GET /api/agreements/{id}/work-orders/acts/signers","PUT /api/agreements/{id}/work-orders/acts/signers","POST /api/agreements/{id}/work-orders/acts/preview","GET /api/agreements/{id}/work-orders/acts/{actId}","PUT /api/agreements/{id}/work-orders/acts/{actId}","DELETE /api/agreements/{id}/work-orders/acts/{actId}","POST /api/agreements/{id}/work-orders/acts/{actId}/preview","GET /api/agreements/{id}/work-orders/acts/{actId}/excel"}{
 		mux.HandleFunc(pattern,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
 	}
+	mux.HandleFunc("PUT /api/agreements/{id}/work-orders/statement-documents/{documentId}/number", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
 	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/create-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/statement-documents/export", middleware.AuthMiddleware(handlers.WorkStatementExportHandler)) // новый код chat
 	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/refresh-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
@@ -80,11 +81,13 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("PUT /api/employeescard/document/groups/{id}", middleware.AuthMiddleware(handlers.EmployeeDocumentGroupsHandler))
 	mux.HandleFunc("DELETE /api/employeescard/document/groups/{id}/delete", middleware.AuthMiddleware(handlers.EmployeeDocumentGroupsHandler))
 	mux.HandleFunc("PUT /api/employeescard/document/category/{id}/group", middleware.AuthMiddleware(handlers.UpdateEmployeeDocumentCategoryGroupHandler))
+	mux.HandleFunc("PUT /api/employeescard/document/category/{id}/name", middleware.AuthMiddleware(handlers.RenameEmployeeDocumentCategoryHandler)) // новый код chat
 	mux.HandleFunc("POST /api/employeescard/document/category/create", middleware.AuthMiddleware(handlers.CreateCategoryEmployeeDocumentHandler))
 	mux.HandleFunc("POST /api/employeescard/create", middleware.AuthMiddleware(handlers.CreateEmployeeCardHandler))
 	mux.HandleFunc("POST /api/employeescard/{id}/document/create", middleware.AuthMiddleware(handlers.CreateEmployeeCardDocumentHandler))
 	mux.HandleFunc("POST /api/employeescard/{id}/update", middleware.AuthMiddleware(handlers.UpdateEmployeeCardHandler))
 	mux.HandleFunc("DELETE /api/employeescard/document/{id}/delete", middleware.AuthMiddleware(handlers.DeleteEmployeeCardDocumentHandler))
+	mux.HandleFunc("PUT /api/employeescard/document/reclassify/{id}", middleware.AuthMiddleware(handlers.UpdateEmployeeCardDocumentCategoryHandler)) // новый код chat
 	mux.HandleFunc("DELETE /api/employeescard/document/category/{id}/delete", middleware.AuthMiddleware(handlers.DeleteCategoryEmployeeDocumentHandler))
 	mux.HandleFunc("DELETE /api/employeescard/delete/{id}", middleware.AuthMiddleware(handlers.DeleteEmployeeCardHandler))
 
@@ -105,6 +108,8 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/suppliers/categoryes", middleware.AuthMiddleware(handlers.GetAllCategorySupplierHandler))
 
 	// Supplier Handlers
+	mux.HandleFunc("PUT /api/supplier/{id}", middleware.AuthMiddleware(handlers.UpdateSupplier)) // новый код chat
+	mux.HandleFunc("PUT /api/supplier/{id}/manager/{managerId}", middleware.AuthMiddleware(handlers.UpdateSupplierManager)) // новый код chat
 	mux.HandleFunc("DELETE /api/supplier/delete/{id}", middleware.AuthMiddleware(handlers.DeleteSupplierHandler))
 	mux.HandleFunc("DELETE /api/supplier/manager/delete/{id}", middleware.AuthMiddleware(handlers.DeleteManagerCard))
 	mux.HandleFunc("POST /api/supplier/{id}/manager/create", middleware.AuthMiddleware(handlers.CreateManagerCrad))

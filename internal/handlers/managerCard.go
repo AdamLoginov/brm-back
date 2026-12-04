@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"gorm.io/gorm"
 	"net/http"
 	"project/internal/database"
 	"project/internal/models"
+	"strings"
 )
 
 func GetAllManageCard(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +67,46 @@ func CreateManagerCrad(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(models.Response{Message: "Карточка менеджера успешно создан!"})
+}
+
+// новый код chat: изменяем контакт только внутри его компании.
+func UpdateSupplierManager(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		FullName string `json:"full_name"`
+		Position string `json:"position"`
+		Email    string `json:"email"`
+		Phone    string `json:"phone_number"`
+		Comment  string `json:"comment"`
+	}
+	if !workDecode(w, r, &input) {
+		return
+	}
+	if strings.TrimSpace(input.FullName) == "" {
+		http.Error(w, "Укажите ФИО", 400)
+		return
+	}
+	err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
+		var manager models.ManagerCard
+		if err := tx.Where("id = ? AND supplier_id = ?", r.PathValue("managerId"), r.PathValue("id")).First(&manager).Error; err != nil {
+			return err
+		}
+		email := strings.TrimSpace(input.Email)
+		if manager.Email != email {
+			if err := tx.Model(&models.Dialog{}).Where("manager_card_id = ?", manager.ID).Update("email_to", email).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&manager).Updates(map[string]any{"full_name": strings.TrimSpace(input.FullName), "email": email, "phone_number": strings.TrimSpace(input.Phone), "position": strings.TrimSpace(input.Position), "comment": strings.TrimSpace(input.Comment)}).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, "Менеджер не найден", 404)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Не удалось сохранить менеджера", 500)
+		return
+	}
+	w.WriteHeader(204)
 }
 
 func DeleteManagerCard(w http.ResponseWriter, r *http.Request) {

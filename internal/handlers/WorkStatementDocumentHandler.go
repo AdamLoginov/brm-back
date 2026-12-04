@@ -53,7 +53,8 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasSuffix(r.Pattern, "/create-all"):
 		var input struct {
-			BookID uint `json:"book_id"`
+			BookID uint   `json:"book_id"`
+			Number uint32 `json:"number"` // новый код chat
 		}
 		if !workDecode(w, r, &input) {
 			return
@@ -62,8 +63,12 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Выберите месячную книгу", 400)
 			return
 		}
+		if input.Number == 0 {
+			http.Error(w, "Введите начальный номер ведомости", 400)
+			return
+		}
 		var result service.StatementBatchResult
-		result, err = service.CreateBookStatements(db, a, input.BookID)
+		result, err = service.CreateBookStatements(db, a, input.BookID, uint(input.Number))
 		if err == nil {
 			workJSON(w, result)
 			return
@@ -72,6 +77,9 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 		var list []models.WorkStatementDocument
 		var updated int
 		list, updated, err = service.ListStatementSources(db, a, r.Method == "POST")
+		if err == nil {
+			err = service.AttachStatementActs(db, a, list)
+		} // новый код chat
 		if err == nil {
 			workJSON(w, map[string]any{"items": list, "updated": updated})
 			return
@@ -82,15 +90,33 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 				BookID   uint   `json:"book_id"`
 				Kind     string `json:"kind"`
 				SourceID uint   `json:"source_id"`
+				Number   uint32 `json:"number"` // новый код chat
 			}
 			if !workDecode(w, r, &input) {
 				return
 			}
+			if input.Number == 0 {
+				http.Error(w, "Введите номер ведомости", 400)
+				return
+			}
+			doc.Number = uint(input.Number)
 			doc.BookID, doc.Kind, doc.SourceID = input.BookID, input.Kind, input.SourceID
 		}
 		err = service.SaveStatementDocument(db, &doc, id != 0)
 		if err == nil {
 			workJSON(w, doc)
+			return
+		}
+	case r.Method == "PUT": // новый код chat: изменение номера сохранённого снимка
+		var input struct {
+			Number uint32 `json:"number"`
+		}
+		if !workDecode(w, r, &input) {
+			return
+		}
+		err = service.RenumberStatement(db, a, id, uint(input.Number))
+		if err == nil {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 	case r.Method == "DELETE":
@@ -106,7 +132,24 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	case id == 0:
 		list := []models.WorkStatementDocument{}
-		err = query.Omit("sheet", "workbook").Order("id DESC").Find(&list).Error
+		// новый код chat: полные листы нужны только для списка с итогами.
+		withStats := r.URL.Query().Get("stats") == "1"
+		fields := []string{"workbook"}
+		if !withStats {
+			fields = append(fields, "sheet")
+		}
+		err = query.Omit(fields...).Order("id DESC").Find(&list).Error
+		if err == nil {
+			err = service.AttachStatementActs(db, a, list)
+		}
+		if err == nil && withStats {
+			for i := range list {
+				list[i].Stats, err = service.StatementStatistics(list[i].Sheet)
+				if err != nil {
+					break
+				}
+			}
+		}
 		if err == nil {
 			workJSON(w, list)
 			return

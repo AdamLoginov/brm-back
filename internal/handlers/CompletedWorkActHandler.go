@@ -70,8 +70,24 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case id == 0:
-		list := []models.CompletedWorkAct{}
-		err = db.Select("id,number,period,version").Where("agreement_id=?", a).Order("period DESC,id DESC").Find(&list).Error
+		// новый код chat: для таблицы выбираем из сохранённого снимка только реквизиты и итоги.
+		list := []struct {
+			ID           uint   `json:"id"`
+			Number       string `json:"number"`
+			Period       string `json:"period"`
+			Version      uint   `json:"version"`
+			Object       string `json:"object"`
+			Construction string `json:"construction"`
+			Date         string `json:"date"`
+			Documents    int    `json:"documents"`
+			Hours        int64  `json:"hours"`
+			Labor        int64  `json:"labor"`
+		}{}
+		err = db.Model(&models.CompletedWorkAct{}).Select(`id, number, period, version,
+			json_extract(snapshot,'$.object') AS object, json_extract(snapshot,'$.construction') AS construction,
+			json_extract(snapshot,'$.date') AS date, json_array_length(snapshot,'$.sections') AS documents,
+			json_extract(snapshot,'$.hours') AS hours, json_extract(snapshot,'$.labor') AS labor`).
+			Where("agreement_id=?", a).Order("period DESC,id DESC").Scan(&list).Error
 		if err == nil {
 			workJSON(w, list)
 			return

@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"gorm.io/gorm"
 	"log"
 	"net/http"
 	"project/internal/database"
 	"project/internal/models"
+	"strings"
 )
 
 func GetAllSupler(w http.ResponseWriter, r *http.Request) {
@@ -24,7 +27,7 @@ func GetDetailSupplier(w http.ResponseWriter, r *http.Request) {
 	var idSupler = r.PathValue("id")
 	var supler models.Suplers
 
-	if err := database.DB.Preload("ManagerCards").First(&supler, idSupler).Error; err != nil {
+	if err := database.DB.Preload("ManagerCards").Preload("CategorySuppliers").First(&supler, idSupler).Error; err != nil { // новый код chat: категории в карточке поставщика
 		http.Error(w, "Не удалось найти поставщика!", http.StatusInternalServerError)
 		return
 	}
@@ -99,6 +102,50 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 // 	w.Header().Set("Content-Type", "application/json")
 // 	json.NewEncoder(w).Encode(models.Response{Message: "Сотрудник успешно удален!"})
 // }
+
+// новый код chat: реквизиты компании и выбор категорий сохраняются вместе.
+func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Name       string `json:"name"`
+		Link       string `json:"link"`
+		Categories []uint `json:"category_id"`
+	}
+	if !workDecode(w, r, &input) {
+		return
+	}
+	if strings.TrimSpace(input.Name) == "" {
+		http.Error(w, "Укажите название компании", 400)
+		return
+	}
+	err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
+		var company models.Suplers
+		if err := tx.Where("id = ?", r.PathValue("id")).First(&company).Error; err != nil {
+			return err
+		}
+		var categories []models.CategorySuppliers
+		if len(input.Categories) > 0 {
+			if err := tx.Where("id IN ?", input.Categories).Find(&categories).Error; err != nil {
+				return err
+			}
+			if len(categories) != len(input.Categories) {
+				return gorm.ErrRecordNotFound
+			}
+		}
+		if err := tx.Model(&company).Updates(map[string]any{"name": strings.TrimSpace(input.Name), "link": strings.TrimSpace(input.Link)}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&company).Association("CategorySuppliers").Replace(categories)
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, "Поставщик или категория не найдены", 404)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Не удалось сохранить поставщика", 500)
+		return
+	}
+	w.WriteHeader(204)
+}
 
 func DeleteSupplierHandler(w http.ResponseWriter, r *http.Request) {
 	var idSupler = r.PathValue("id")

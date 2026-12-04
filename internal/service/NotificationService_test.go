@@ -182,7 +182,7 @@ func TestTaskEditNotifications(t *testing.T) {
 	}
 	check(map[uint]string{})
 	task.Priority = 3
-	task.DueDate = "2026-12-01"
+	task.DueDate = time.Now().In(taskTimeZone).AddDate(0, 0, 1).Format("2006-01-02")
 	task, err = UpdateTaskWithNotifications(db, u[0].ID, task, false)
 	if err != nil {
 		t.Fatal(err)
@@ -471,11 +471,25 @@ func TestTaskDueDate(t *testing.T) {
 			t.Fatal(date, err)
 		}
 	}
-	task, err := CreateTaskWithNotifications(db, u[0].ID, models.Task{DueDate: "2028-02-29", ToUserID: u[1].ID})
+	// новый код chat: создание на сегодня и редактирование уже просроченной задачи.
+	now := time.Now().In(taskTimeZone)
+	today := now.Format("2006-01-02")
+	past := now.AddDate(0, 0, -2).Format("2006-01-02")
+	if _, err := CreateTaskWithNotifications(db, u[0].ID, models.Task{DueDate: past, ToUserID: u[1].ID}); !errors.Is(err, ErrTaskDueDatePast) {
+		t.Fatal("past deadline accepted", err)
+	}
+	task, err := CreateTaskWithNotifications(db, u[0].ID, models.Task{DueDate: today, ToUserID: u[1].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task.DueDate = "2026-12-31"
+	task.DueDate = past
+	if _, err := UpdateTaskWithNotifications(db, u[0].ID, task, false); !errors.Is(err, ErrTaskDueDatePast) {
+		t.Fatal("deadline moved into the past", err)
+	}
+	if err := db.Model(&task).Update("due_date", past).Error; err != nil {
+		t.Fatal(err)
+	}
+	task.Message = "Новое описание"
 	task, err = UpdateTaskWithNotifications(db, u[0].ID, task, false)
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +497,7 @@ func TestTaskDueDate(t *testing.T) {
 	input := models.Task{}
 	input.ID = task.ID
 	task, err = UpdateTaskWithNotifications(db, u[1].ID, input, true)
-	if err != nil || task.DueDate != "2026-12-31" {
+	if err != nil || task.DueDate != past {
 		t.Fatal("completion changed due date", err)
 	}
 	task.DueDate = "invalid"
@@ -492,7 +506,7 @@ func TestTaskDueDate(t *testing.T) {
 	}
 	var stored models.Task
 	db.First(&stored, task.ID)
-	if stored.DueDate != "2026-12-31" {
+	if stored.DueDate != past {
 		t.Fatal("invalid date persisted")
 	}
 	task.DueDate = ""
