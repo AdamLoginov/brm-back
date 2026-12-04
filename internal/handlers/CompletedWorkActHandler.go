@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"errors"
 	"gorm.io/gorm"
 	"net/http"
 	"project/internal/database"
@@ -9,6 +10,13 @@ import (
 	"project/internal/service"
 	"strings"
 )
+
+// новый код chat: реквизиты передачи для списка и страницы исходного акта.
+type TransferReference struct {
+	TransferID     uint   `json:"transfer_id"`
+	TransferNumber uint32 `json:"transfer_number"`
+	TransferDate   string `json:"transfer_date"`
+}
 
 func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 	a := workAgreement(w, r)
@@ -59,35 +67,49 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case r.Method == "DELETE":
-		res := db.Where("agreement_id = ?", a).Delete(&models.CompletedWorkAct{}, id)
-		err = res.Error
-		if err == nil {
-			if res.RowsAffected == 0 {
-				http.NotFound(w, r)
-				return
+		err = service.WorkTransaction(db, a, func(tx *gorm.DB) error {
+			var count int64
+			if e := tx.Model(&models.TransferActLink{}).Where("completed_work_act_id=?", id).Count(&count).Error; e != nil {
+				return e
 			}
+			if count > 0 {
+				return errors.New("Сначала удалите привязку в акте приёма-передачи")
+			}
+			res := tx.Where("agreement_id = ?", a).Delete(&models.CompletedWorkAct{}, id)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			return nil
+		})
+		if err == nil {
 			w.WriteHeader(204)
 			return
 		}
 	case id == 0:
 		// новый код chat: для таблицы выбираем из сохранённого снимка только реквизиты и итоги.
 		list := []struct {
-			ID           uint   `json:"id"`
-			Number       string `json:"number"`
-			Period       string `json:"period"`
-			Version      uint   `json:"version"`
-			Object       string `json:"object"`
-			Construction string `json:"construction"`
-			Date         string `json:"date"`
-			Documents    int    `json:"documents"`
-			Hours        int64  `json:"hours"`
-			Labor        int64  `json:"labor"`
+			TransferReference `gorm:"embedded"`
+			ID                uint   `json:"id"`
+			Number            string `json:"number"`
+			Period            string `json:"period"`
+			Version           uint   `json:"version"`
+			Object            string `json:"object"`
+			Construction      string `json:"construction"`
+			Date              string `json:"date"`
+			Documents         int    `json:"documents"`
+			Hours             int64  `json:"hours"`
+			Labor             int64  `json:"labor"`
 		}{}
-		err = db.Model(&models.CompletedWorkAct{}).Select(`id, number, period, version,
+		err = db.Model(&models.CompletedWorkAct{}).Select(`completed_work_acts.id, completed_work_acts.number, completed_work_acts.period, completed_work_acts.version,
+			coalesce(t.id,0) AS transfer_id, coalesce(t.number,0) AS transfer_number, coalesce(t.date,'') AS transfer_date,
 			json_extract(snapshot,'$.object') AS object, json_extract(snapshot,'$.construction') AS construction,
 			json_extract(snapshot,'$.date') AS date, json_array_length(snapshot,'$.sections') AS documents,
 			json_extract(snapshot,'$.hours') AS hours, json_extract(snapshot,'$.labor') AS labor`).
-			Where("agreement_id=?", a).Order("period DESC,id DESC").Scan(&list).Error
+			Joins("LEFT JOIN transfer_act_links l ON l.completed_work_act_id=completed_work_acts.id LEFT JOIN transfer_acts t ON t.id=l.transfer_act_id").
+			Where("completed_work_acts.agreement_id=?", a).Order("completed_work_acts.period DESC,completed_work_acts.id DESC").Scan(&list).Error
 		if err == nil {
 			workJSON(w, list)
 			return
@@ -97,7 +119,16 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 		err = db.Where("agreement_id=?", a).First(&act, id).Error
 		if err == nil {
 			if !strings.HasSuffix(r.Pattern, "/excel") {
-				workJSON(w, act)
+				var ref TransferReference
+				err = db.Table("transfer_acts t").Select("t.id AS transfer_id,t.number AS transfer_number,t.date AS transfer_date").Joins("JOIN transfer_act_links l ON l.transfer_act_id=t.id").Where("t.agreement_id=? AND l.completed_work_act_id=?", a, id).Scan(&ref).Error
+				if err != nil {
+					workError(w, err)
+					return
+				}
+				workJSON(w, struct {
+					models.CompletedWorkAct
+					TransferReference
+				}{act, ref})
 				return
 			}
 			var data []byte

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"net/http"
 	"project/internal/handlers"
 	"project/internal/middleware"
@@ -8,6 +9,14 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	for _, method := range []string{"GET","PUT"} { // новый код chat: настройки подписантов передачи
+		mux.HandleFunc(method+" /api/agreements/{id}/work-orders/transfers/signers",middleware.AuthMiddleware(handlers.TransferSignersHandler))
+	}
+	// новый код chat: маршруты актов приёма-передачи
+	for _, path := range []string{"GET /transfers","POST /transfers","GET /transfers/{transferId}","PUT /transfers/{transferId}","DELETE /transfers/{transferId}","POST /transfers/{transferId}/refresh","GET /transfers/{transferId}/excel"}{
+		method, suffix, _ := strings.Cut(path," ")
+		mux.HandleFunc(method+" /api/agreements/{id}/work-orders"+suffix,middleware.AuthMiddleware(handlers.TransferActHandler))
+	}
 	// новый код chat: акты выполненных работ и их подписанты
 	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/acts","POST /api/agreements/{id}/work-orders/acts","GET /api/agreements/{id}/work-orders/acts/signers","PUT /api/agreements/{id}/work-orders/acts/signers","POST /api/agreements/{id}/work-orders/acts/preview","GET /api/agreements/{id}/work-orders/acts/{actId}","PUT /api/agreements/{id}/work-orders/acts/{actId}","DELETE /api/agreements/{id}/work-orders/acts/{actId}","POST /api/agreements/{id}/work-orders/acts/{actId}/preview","GET /api/agreements/{id}/work-orders/acts/{actId}/excel"}{
 		mux.HandleFunc(pattern,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
