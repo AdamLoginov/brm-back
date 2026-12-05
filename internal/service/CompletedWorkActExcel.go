@@ -52,8 +52,36 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	if len(s.Materials) == 0 {
 		check(f.RemoveRow(sheet, firstMat))
 	}
-	totals := firstMat + len(s.Materials)
-	signerRow := totals + 7
+	// новый код chat: сначала материалы заказчика, затем подрядчика.
+	materials := make([]models.ActMaterial, 0, len(s.Materials))
+	for _, m := range s.Materials {
+		if !m.IsContractor {
+			materials = append(materials, m)
+		}
+	}
+	customerCount := len(materials)
+	for _, m := range s.Materials {
+		if m.IsContractor {
+			materials = append(materials, m)
+		}
+	}
+	hasContractor := len(materials) > customerCount
+	gap := 0
+	if hasContractor {
+		if customerCount > 0 {
+			check(f.DuplicateRowTo(sheet, firstMat-1, firstMat+customerCount))
+			gap = 1
+		}
+		put(fmt.Sprintf("A%d", firstMat+customerCount+gap-1), "Материалы подрядчика")
+	}
+	totals := firstMat + len(materials) + gap
+	laborRow := totals + 5
+	if hasContractor {
+		check(f.DuplicateRowTo(sheet, totals+4, laborRow))
+		laborRow++
+	}
+	paymentRow := laborRow + 1
+	signerRow := paymentRow + 1
 	signers := append(append([]models.StatementSigner{}, s.Signatures.Passed...), s.Signatures.Accepted...)
 	for i := 1; i < len(signers); i++ {
 		check(f.DuplicateRowTo(sheet, signerRow, signerRow+i))
@@ -89,8 +117,11 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		amounts = append(amounts, fmt.Sprintf("K%d", row))
 		check(f.SetRowHeight(sheet, row, float64(min(409, 28+14*(utf8.RuneCountInString(text)/45)))))
 	}
-	for i, m := range s.Materials {
+	for i, m := range materials {
 		row := firstMat + i
+		if m.IsContractor {
+			row += gap
+		}
 		put(fmt.Sprintf("A%d", row), i+1)
 		put(fmt.Sprintf("C%d", row), m.Number)
 		text := m.Name + " (" + strings.Join(m.Points, "; ") + ")"
@@ -104,16 +135,23 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		}
 	}
 	formula("D32", strings.Join(hours, "+"))
-	formula("D31", fmt.Sprintf("K%d", totals+5))
+	formula("D31", fmt.Sprintf("K%d", laborRow))
 	formula("D29", fmt.Sprintf("K%d", totals+1))
-	if len(s.Materials) > 0 {
-		formula(fmt.Sprintf("K%d", totals+4), fmt.Sprintf("SUM(K%d:K%d)", firstMat, totals-1))
+	if customerCount > 0 {
+		formula(fmt.Sprintf("K%d", totals+4), fmt.Sprintf("SUM(K%d:K%d)", firstMat, firstMat+customerCount-1))
 	} else {
 		put(fmt.Sprintf("K%d", totals+4), 0)
 	}
-	formula(fmt.Sprintf("K%d", totals+5), strings.Join(amounts, "+"))
-	formula(fmt.Sprintf("K%d", totals+1), fmt.Sprintf("K%d+K%d", totals+4, totals+5))
-	formula(fmt.Sprintf("K%d", totals+6), fmt.Sprintf("K%d", totals+5))
+	payFormula := fmt.Sprintf("K%d", laborRow)
+	if hasContractor {
+		put(fmt.Sprintf("A%d", totals+4), "Материалы заказчика")
+		put(fmt.Sprintf("A%d", totals+5), "Материалы подрядчика")
+		formula(fmt.Sprintf("K%d", totals+5), fmt.Sprintf("SUM(K%d:K%d)", firstMat+customerCount+gap, totals-1))
+		payFormula += fmt.Sprintf("+K%d", totals+5)
+	}
+	formula(fmt.Sprintf("K%d", laborRow), strings.Join(amounts, "+"))
+	formula(fmt.Sprintf("K%d", paymentRow), payFormula)
+	formula(fmt.Sprintf("K%d", totals+1), fmt.Sprintf("K%d+K%d", totals+4, paymentRow))
 	for i, p := range signers {
 		row := signerRow + i
 		role := "Принял:"

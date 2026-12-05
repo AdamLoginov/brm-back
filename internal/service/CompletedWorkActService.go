@@ -119,17 +119,15 @@ func actSource(tx *gorm.DB, a, id uint, period string) (models.ActSection, error
 			sec.Works = append(sec.Works, row[1])
 			continue
 		}
-		// новый код chat: этот раздел акта содержит только материалы заказчика.
-		if len(row) > 5 && row[5] == (models.WarehouseMaterial{IsContractor: true}).OwnerNote() {
-			continue
-		}
+		// новый код chat: принадлежность берём из сохранённой ведомости.
+		contractor := len(row) > 5 && row[5] == (models.WarehouseMaterial{IsContractor: true}).OwnerNote()
 		q, err := strconv.ParseFloat(strings.ReplaceAll(row[3], ",", "."), 64)
 		if err != nil {
 			return sec, err
 		}
-		m := models.ActMaterial{Name: row[1], Unit: row[2], Quantity: int64(math.Round(q * 1000))}
+		m := models.ActMaterial{IsContractor: contractor, Name: row[1], Unit: row[2], Quantity: int64(math.Round(q * 1000))}
 		var stock models.WarehouseMaterial
-		err = tx.Model(&stock).Joins("JOIN agreement_workshops s ON s.id=warehouse_materials.workshop_id JOIN measurement_units u ON u.id=warehouse_materials.unit_id").Where("warehouse_materials.agreement_id=? AND s.name=? AND warehouse_materials.name=? AND u.name=? AND warehouse_materials.is_contractor = ?", a, doc.WorkshopName, m.Name, m.Unit, false).First(&stock).Error
+		err = tx.Model(&stock).Joins("JOIN agreement_workshops s ON s.id=warehouse_materials.workshop_id JOIN measurement_units u ON u.id=warehouse_materials.unit_id").Where("warehouse_materials.agreement_id=? AND s.name=? AND warehouse_materials.name=? AND u.name=? AND warehouse_materials.is_contractor = ?", a, doc.WorkshopName, m.Name, m.Unit, contractor).First(&stock).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return sec, err
 		}
@@ -144,6 +142,9 @@ func actSource(tx *gorm.DB, a, id uint, period string) (models.ActSection, error
 			identity = doc.WorkshopName + "|" + m.Name
 		}
 		m.Key = identity + "|" + m.Unit
+		if contractor {
+			m.Key += "|contractor"
+		}
 		sec.Materials = append(sec.Materials, m)
 	}
 	return sec, nil
@@ -280,6 +281,9 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 					return errors.New("Стоимость материалов слишком велика")
 				}
 				s.MaterialTotal += amount
+				if m.IsContractor {
+					s.ContractorMaterials += amount
+				}
 			}
 		}
 		if s.MaterialTotal > math.MaxInt64-s.Labor {

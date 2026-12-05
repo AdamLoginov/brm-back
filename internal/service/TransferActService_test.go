@@ -19,6 +19,9 @@ func TestTransferAct(t *testing.T) {
 	var ids []uint
 	for i, rate := range []int64{10000, 10000, 20000} {
 		a := models.CompletedWorkAct{AgreementID: f.a.ID, Number: "17", Period: []string{"2026-09", "2026-10", "2026-11"}[i], Version: 1, Snapshot: models.ActSnapshot{Rate: rate, Hours: 100, Labor: rate}}
+		if i == 0 {
+			a.Snapshot.ContractorMaterials = 82000
+		} // новый код chat: материалы из первого выбранного акта
 		if err := f.db.Create(&a).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +32,7 @@ func TestTransferAct(t *testing.T) {
 	if err := f.db.Create(&settings).Error; err != nil {
 		t.Fatal(err)
 	}
-	in := TransferInput{Number: 4, Period: "2026-10", Date: "2026-10-31", Acts: ids, TransferFields: models.TransferFields{Materials: 82000, WorkDescription: "Ремонт"}}
+	in := TransferInput{Number: 4, Period: "2026-10", Date: "2026-10-31", Acts: ids, TransferFields: models.TransferFields{Materials: 123, WorkDescription: "Ремонт"}}
 	d, err := SaveTransfer(f.db, f.a.ID, 0, in, false)
 	if err != nil {
 		t.Fatal(err)

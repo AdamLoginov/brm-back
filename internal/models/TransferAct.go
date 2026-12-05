@@ -28,12 +28,13 @@ type TransferFields struct {
 	Materials        int64  `json:"materials"`
 }
 type TransferSource struct {
-	ID      uint   `json:"id"`
-	Version uint   `json:"version"`
-	Number  string `json:"number"`
-	Rate    int64  `json:"rate"`
-	Hours   int64  `json:"hours"`
-	Labor   int64  `json:"labor"`
+	ContractorMaterials int64  `json:"contractor_materials"` // новый код chat
+	ID                  uint   `json:"id"`
+	Version             uint   `json:"version"`
+	Number              string `json:"number"`
+	Rate                int64  `json:"rate"`
+	Hours               int64  `json:"hours"`
+	Labor               int64  `json:"labor"`
 }
 type TransferActLink struct {
 	CompletedWorkActID uint `gorm:"primaryKey;autoIncrement:false"`

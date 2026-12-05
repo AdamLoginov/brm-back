@@ -101,6 +101,7 @@ func SaveTransfer(db *gorm.DB, a, id uint, in TransferInput, refresh bool) (mode
 		d.AgreementID = a
 		d.Sources = nil
 		d.Labor = 0
+		d.Materials = 0 // новый код chat: сумма из снимков прикреплённых актов
 		d.Hours = 0
 		seen := map[uint]bool{}
 		for _, sourceID := range in.Acts {
@@ -122,19 +123,20 @@ func SaveTransfer(db *gorm.DB, a, id uint, in TransferInput, refresh bool) (mode
 				if err := tx.Where("agreement_id=?", a).First(&src, sourceID).Error; err != nil {
 					return err
 				}
-				s = models.TransferSource{ID: src.ID, Version: src.Version, Number: src.Number, Rate: src.Snapshot.Rate, Hours: src.Snapshot.Hours, Labor: src.Snapshot.Labor}
+				s = models.TransferSource{ID: src.ID, Version: src.Version, Number: src.Number, Rate: src.Snapshot.Rate, Hours: src.Snapshot.Hours, Labor: src.Snapshot.Labor, ContractorMaterials: src.Snapshot.ContractorMaterials}
 			}
-			if s.Labor > math.MaxInt64-d.Labor || s.Hours > math.MaxInt64-d.Hours {
+			if s.Labor > math.MaxInt64-d.Labor || s.Hours > math.MaxInt64-d.Hours || s.ContractorMaterials > math.MaxInt64-d.Materials {
 				return errors.New("Сумма акта слишком велика")
 			}
+			d.Materials += s.ContractorMaterials
 			d.Labor += s.Labor
 			d.Hours += s.Hours
 			d.Sources = append(d.Sources, s)
 		}
-		if in.Materials > math.MaxInt64-d.Labor {
+		if d.Materials > math.MaxInt64-d.Labor {
 			return errors.New("Сумма акта слишком велика")
 		}
-		d.Total = d.Labor + in.Materials
+		d.Total = d.Labor + d.Materials
 		d.VAT = d.Total/122*22 + (d.Total%122*22+61)/122
 		d.Words = transferMoneyWords(d.Total)
 		d.Count = len(d.Sources)

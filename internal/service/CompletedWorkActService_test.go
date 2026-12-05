@@ -9,6 +9,33 @@ import (
 	"testing"
 )
 
+// новый код chat: сверяем обе суммы в Excel с примером цеха 2.
+func TestCompletedActExcelOwners(t *testing.T) {
+	customer, contractor := int64(8818037), int64(34951383)
+	act := models.CompletedWorkAct{Period: "2026-10", Snapshot: models.ActSnapshot{
+		Rate: 263241, Sections: []models.ActSection{{Hours: 194600}},
+		Materials: []models.ActMaterial{
+			{IsContractor: true, Quantity: 1000, Price: &contractor},
+			{Quantity: 1000, Price: &customer},
+		},
+	}}
+	raw, err := CompletedActExcel(act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := excelize.OpenReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	for cell, want := range map[string]string{"D29": "5560364.06", "K51": "5472183.69"} {
+		got, err := book.CalcCellValue(book.GetSheetName(0), cell, excelize.Options{RawCellValue: true})
+		if err != nil || got != want {
+			t.Fatalf("%s: %s (%v), ожидается %s", cell, got, err, want)
+		}
+	}
+}
+
 func TestCompletedWorkAct(t *testing.T) {
 	f := newWorkFixture(t)
 	if err := f.db.AutoMigrate(&models.ActSignerSettings{}, &models.CompletedWorkAct{}, &models.WorkStatementDocument{}); err != nil {

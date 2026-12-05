@@ -10,14 +10,15 @@ type ActSignerSettings struct {
 	Signatures  ActSignatures `gorm:"serializer:json"`
 }
 type ActMaterial struct {
-	Key      string   `json:"key"`
-	Name     string   `json:"name"`
-	Number   string   `json:"number"`
-	Unit     string   `json:"unit"`
-	Quantity int64    `json:"quantity"` // тысячные
-	Price    *int64   `json:"price"`    // копейки
-	Amount   int64    `json:"amount"`
-	Points   []string `json:"points,omitempty"`
+	IsContractor bool     `json:"is_contractor"` // новый код chat
+	Key          string   `json:"key"`
+	Name         string   `json:"name"`
+	Number       string   `json:"number"`
+	Unit         string   `json:"unit"`
+	Quantity     int64    `json:"quantity"` // тысячные
+	Price        *int64   `json:"price"`    // копейки
+	Amount       int64    `json:"amount"`
+	Points       []string `json:"points,omitempty"`
 }
 type ActSection struct {
 	DocumentID uint          `json:"document_id"`
@@ -28,21 +29,22 @@ type ActSection struct {
 	Materials  []ActMaterial `json:"materials"`
 }
 type ActSnapshot struct {
-	Construction  string        `json:"construction"`
-	Object        string        `json:"object"`
-	Date          string        `json:"date"`
-	From          string        `json:"from"`
-	To            string        `json:"to"`
-	Rate          int64         `json:"rate"`
-	Contract      string        `json:"contract"`
-	Customer      string        `json:"customer"`
-	Signatures    ActSignatures `json:"signatures"`
-	Sections      []ActSection  `json:"sections"`
-	Materials     []ActMaterial `json:"materials"`
-	Hours         int64         `json:"hours"`
-	Labor         int64         `json:"labor"`
-	MaterialTotal int64         `json:"material_total"`
-	Total         int64         `json:"total"`
+	Construction        string        `json:"construction"`
+	Object              string        `json:"object"`
+	Date                string        `json:"date"`
+	From                string        `json:"from"`
+	To                  string        `json:"to"`
+	Rate                int64         `json:"rate"`
+	Contract            string        `json:"contract"`
+	Customer            string        `json:"customer"`
+	Signatures          ActSignatures `json:"signatures"`
+	Sections            []ActSection  `json:"sections"`
+	Materials           []ActMaterial `json:"materials"`
+	Hours               int64         `json:"hours"`
+	Labor               int64         `json:"labor"`
+	ContractorMaterials int64         `json:"contractor_materials"` // новый код chat: включены в стоимость всех материалов
+	MaterialTotal       int64         `json:"material_total"`
+	Total               int64         `json:"total"`
 }
 type CompletedWorkAct struct {
 	ID          uint        `json:"id"`
