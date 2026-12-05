@@ -3,6 +3,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"project/internal/database"
 	"project/internal/models"
@@ -155,13 +156,18 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case strings.HasSuffix(r.Pattern, "/excel"):
-		err = query.Select("id", "workbook").First(&doc, id).Error
+		err = query.Omit("sheet").First(&doc, id).Error
+		var filename string
+		if err == nil {
+			filename, err = service.StatementDownloadName(db, doc) // новый код chat
+		}
 		if err == nil {
 			doc.Workbook, err = service.StatementDownloadBytes(doc.Workbook) // новый код chat
 		}
 		if err == nil {
 			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-			w.Header().Set("Content-Disposition", `attachment; filename="statement.xlsx"`)
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+			w.Header().Add("Access-Control-Expose-Headers", "Content-Disposition")
 			w.Write(doc.Workbook)
 			return
 		}

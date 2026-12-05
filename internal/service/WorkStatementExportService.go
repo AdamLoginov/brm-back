@@ -28,6 +28,40 @@ func statementFilePart(value string, limit int) string {
 	return strings.Trim(name, " .'")
 }
 
+// новый код chat: имя снимка по печатному номеру и месту выполнения работ.
+func statementDownloadName(doc models.WorkStatementDocument) string {
+	name := "Ведомость объемов работ"
+	if doc.Number > 0 {
+		name += fmt.Sprintf(" № %d", doc.Number)
+	}
+	position, _, _ := strings.Cut(doc.PositionLabel, " · ")
+	switch {
+	case doc.Kind == "position" && strings.TrimSpace(position) != "":
+		name += " поз. " + strings.TrimSpace(position)
+	default:
+		label, prefix := strings.TrimSpace(doc.WorkshopName), "Цех"
+		if doc.Kind != "shop" && strings.TrimSpace(doc.BlockName) != "" {
+			label, prefix = strings.TrimSpace(doc.BlockName), "Блок"
+		}
+		if label != "" {
+			if !strings.HasPrefix(strings.ToLower(label), strings.ToLower(prefix)) {
+				label = prefix + " " + label
+			}
+			name += " " + label
+		}
+	}
+	return statementFilePart(strings.ReplaceAll(name, "/", "-"), 160) + ".xlsx"
+}
+
+func StatementDownloadName(db *gorm.DB, doc models.WorkStatementDocument) (string, error) {
+	if doc.WorkshopName == "" {
+		if err := statementLabels(db, &doc); err != nil {
+			return "", err
+		}
+	}
+	return statementDownloadName(doc), nil
+}
+
 func ExportSavedStatements(db *gorm.DB, agreement uint, shop string, archive bool) ([]byte, error) {
 	var docs []models.WorkStatementDocument
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -88,8 +122,13 @@ func ExportSavedStatements(db *gorm.DB, agreement uint, shop string, archive boo
 			used[strings.ToLower(folder)] = true
 			folders[doc.WorkshopName] = folder
 		}
-		label := strings.TrimSpace(doc.BlockName + " " + doc.PositionLabel)
-		name := fmt.Sprintf("%s/Ведомость %d %s %s.xlsx", folder, doc.ID, doc.Period, statementFilePart(label, 80))
+		// новый код chat: одинаковые имена старых ведомостей различаем внутри папки.
+		base := folder + "/" + statementDownloadName(doc)
+		name := base
+		for n := 2; used[strings.ToLower(name)]; n++ {
+			name = fmt.Sprintf("%s (%d).xlsx", strings.TrimSuffix(base, ".xlsx"), n)
+		}
+		used[strings.ToLower(name)] = true
 		w, err := z.Create(name)
 		if err != nil {
 			return nil, err

@@ -60,6 +60,23 @@ func TestOldStatementSignerFont(t *testing.T) {
 	}
 }
 
+// новый код chat: пользовательские номера и резервные подписи групп.
+func TestStatementDownloadName(t *testing.T) {
+	for _, tc := range []struct {
+		doc    models.WorkStatementDocument
+		suffix string
+	}{
+		{models.WorkStatementDocument{Number: 12, Kind: "position", PositionLabel: "170/7 · Насос", BlockName: "Блок 1"}, " № 12 поз. 170-7"},
+		{models.WorkStatementDocument{Kind: "position", PositionLabel: "105 · Конвейер"}, " поз. 105"},
+		{models.WorkStatementDocument{Number: 12, Kind: "block", BlockName: "3", WorkshopName: "Цех 2"}, " № 12 Блок 3"},
+		{models.WorkStatementDocument{Number: 12, Kind: "shop", WorkshopName: "Цех 2"}, " № 12 Цех 2"},
+	} {
+		if got := statementDownloadName(tc.doc); got != "Ведомость объемов работ"+tc.suffix+".xlsx" {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestSavedStatementExports(t *testing.T) {
 	f := newWorkFixture(t)
 	if err := f.db.AutoMigrate(&models.WorkStatementDocument{}); err != nil {
@@ -138,7 +155,12 @@ func TestSavedStatementExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts := map[string]int{}
+	names := map[string]bool{} // новый код chat: файлы должны распаковываться без перезаписи
 	for _, entry := range z.File {
+		if names[entry.Name] {
+			t.Fatal("Повтор имени", entry.Name)
+		}
+		names[entry.Name] = true
 		folder, _, ok := strings.Cut(entry.Name, "/")
 		if !ok {
 			t.Fatal(entry.Name)
