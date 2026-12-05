@@ -11,6 +11,22 @@ import (
 
 // Ключ — шаблон ServeMux. Содержимое форм, query-параметры и произвольные части URL в журнал не передаются.
 var activityRoutes = map[string]struct{ action, object string }{
+	// новый код chat: изменения сохранённых документов договора
+	"POST /api/agreements/{id}/work-orders/statement-documents": {"create", "Ведомость объёмов работ"},
+	"POST /api/agreements/{id}/work-orders/statement-documents/create-all": {"create", "Ведомость объёмов работ"},
+	"POST /api/agreements/{id}/work-orders/statement-documents/refresh-all": {"update", "Ведомость объёмов работ"},
+	"POST /api/agreements/{id}/work-orders/statement-documents/{documentId}/refresh": {"update", "Ведомость объёмов работ"},
+	"PUT /api/agreements/{id}/work-orders/statement-documents/{documentId}/number": {"update", "Ведомость объёмов работ"},
+	"DELETE /api/agreements/{id}/work-orders/statement-documents/{documentId}": {"delete", "Ведомость объёмов работ"},
+	"POST /api/agreements/{id}/work-orders/acts": {"create", "Акт выполненных работ"},
+	"PUT /api/agreements/{id}/work-orders/acts/{actId}": {"update", "Акт выполненных работ"},
+	"DELETE /api/agreements/{id}/work-orders/acts/{actId}": {"delete", "Акт выполненных работ"},
+	"PUT /api/agreements/{id}/work-orders/acts/signers": {"update", "Подписанты актов выполненных работ"},
+	"POST /api/agreements/{id}/work-orders/transfers": {"create", "Акт приёма-передачи"},
+	"PUT /api/agreements/{id}/work-orders/transfers/{transferId}": {"update", "Акт приёма-передачи"},
+	"POST /api/agreements/{id}/work-orders/transfers/{transferId}/refresh": {"update", "Акт приёма-передачи"},
+	"DELETE /api/agreements/{id}/work-orders/transfers/{transferId}": {"delete", "Акт приёма-передачи"},
+	"PUT /api/agreements/{id}/work-orders/transfers/signers": {"update", "Подписанты актов приёма-передачи"},
 	"PATCH /api/agreements/{id}/work-orders/books/{bookId}/task-group": {"update", "Группа работ в книге № {bookId}"}, // новый код chat
 	"PATCH /api/agreements/{id}/work-orders/tasks/{taskId}":                    {"update", "Работа № {taskId} в книге наряд-заданий"},
 	"POST /api/agreements/{id}/work-orders/books/{bookId}/excel/{excelAction}": {"update", "Импорт журнала в книгу № {bookId}"},

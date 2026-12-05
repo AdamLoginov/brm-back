@@ -37,7 +37,7 @@ func activityVisibleValue(table ActivityTable, field ActivityField, prefix strin
 // изменилось только зависимое поле. Оно позволяет проверить обе стороны в истории.
 func activityUpdateCondition(table ActivityTable, field ActivityField, before, after string) string {
 	col := sqlIdentifier(field.Name)
-	if field.Format == approvalPaymentFormat {
+	if field.Format == approvalPaymentFormat || field.Name == "sheet" || field.Name == "snapshot" || field.Name == "sources" || field.Name == "signatures" { // новый код chat: сравнение видимых полей снимка
 		return before + " IS NOT " + after
 	}
 	changed := []string{"OLD." + col + " IS NOT NEW." + col}

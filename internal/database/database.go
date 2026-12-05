@@ -28,13 +28,17 @@ func InitDB() {
 	if err := DB.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}); err != nil { // новый код chat: таблицы журнала до обработки запросов
 		panic(err)
 	}
+	// новый код chat: сначала создаём новое ограничение, затем снимаем старое в той же транзакции.
+	if err := migrateWarehouseOwnership(DB); err != nil {
+		panic(err)
+	}
 	DB.AutoMigrate(
 		&models.TransferAct{}, &models.TransferActLink{}, &models.TransferSignerSettings{}, // новый код chat
 		&models.CompletedWorkAct{}, &models.ActSignerSettings{}, // новый код chat
 		&models.WorkStatementDocument{}, // новый код chat: снимки ведомостей
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
 		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
-		&models.WarehouseMaterial{}, &models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
+		&models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
 		&models.StoredFile{},                           // новый код chat: реестр файлов
 		&models.Notification{},                         // новый код chat: уведомления задач
 		&models.SalaryApprovalBatch{},                  // новый код chat: идемпотентное применение выбора
@@ -86,6 +90,15 @@ func InitDB() {
 }
 
 // --------- новый код chat: повторный запуск не возвращает снятых участников
+func migrateWarehouseOwnership(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.AutoMigrate(&models.WarehouseMaterial{}); err != nil {
+			return err
+		}
+		return tx.Exec("DROP INDEX IF EXISTS warehouse_material_name").Error
+	})
+}
+
 func migrateTaskAssignees(db *gorm.DB) error {
 	return db.Exec(`INSERT INTO task_assignees (task_id, user_id)
  SELECT tasks.id, tasks.to_user_id FROM tasks

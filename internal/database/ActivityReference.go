@@ -23,6 +23,10 @@ func activityTableColumns(tx *gorm.DB) (map[string][]string, error) {
 }
 
 func activityValueSQL(col string, field ActivityField, schema map[string][]string) string {
+	// новый код chat: журнал сохраняет читаемое содержимое снимков документов.
+	if value := documentActivitySQL(col, field.Format, schema); value != "" {
+		return value
+	}
 	if field.Reference == "" {
 		return activityFieldSQL(col, field.Format)
 	}

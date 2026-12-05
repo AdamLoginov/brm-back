@@ -90,13 +90,23 @@ type WorkOrderTask struct {
 type WarehouseMaterial struct {
 	ID                 uint   `gorm:"primaryKey" json:"ID"`
 	AgreementID        uint   `gorm:"index" json:"agreement_id"`
-	WorkshopID         uint   `gorm:"uniqueIndex:warehouse_material_name" json:"workshop_id"`
+	WorkshopID         uint   `gorm:"uniqueIndex:warehouse_material_owner_name" json:"workshop_id"`
 	Name               string `json:"name"`
-	NameKey            string `gorm:"uniqueIndex:warehouse_material_name" json:"-"`
+	NameKey            string `gorm:"uniqueIndex:warehouse_material_owner_name" json:"-"`
+	IsContractor       bool   `gorm:"not null;default:false;uniqueIndex:warehouse_material_owner_name" json:"is_contractor"` // новый код chat: прежний склад принадлежит заказчику
 	UnitID             uint   `json:"unit_id"`
 	NomenclatureNumber string `gorm:"not null;default:''" json:"nomenclature_number"` // новый код chat: номер материала, включая ведущие нули
 	UnitPriceKopecks   int64  `gorm:"not null;default:0" json:"unit_price_kopecks"`   // новый код chat: цена за единицу в копейках
 }
+
+// новый код chat: подпись принадлежности в печатной ведомости
+func (m WarehouseMaterial) OwnerNote() string {
+	if m.IsContractor {
+		return "Материалы подрядчика"
+	}
+	return "Материалы заказчика"
+}
+
 type WarehouseReceipt struct {
 	ID                  uint   `gorm:"primaryKey" json:"ID"`
 	MaterialID          uint   `gorm:"index" json:"material_id"`
@@ -334,8 +344,8 @@ type CategorySuppliers struct {
 
 type ManagerCard struct {
 	gorm.Model
-	Position string `json:"position" gorm:"default:''"` // новый код chat: должность представителя поставщика
-	Comment string `json:"comment" gorm:"default:''"` // новый код chat
+	Position    string  `json:"position" gorm:"default:''"` // новый код chat: должность представителя поставщика
+	Comment     string  `json:"comment" gorm:"default:''"`  // новый код chat
 	FullName    string  `json:"full_name"`
 	Email       string  `gorm:"not null" json:"email"`
 	PhoneNumber string  `json:"phone_number"`

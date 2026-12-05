@@ -171,8 +171,10 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		}
 	}
 	materialUnits := map[string]string{}
+	materialOwners := map[string]string{} // новый код chat
 	for _, material := range state.Stock {
 		materialUnits[workKey(material.ID)] = label("units", workKey(material.UnitID))
+		materialOwners[workKey(material.ID)] = material.OwnerNote()
 	}
 	materialText := func(totals map[string]int64) string {
 		keys := []string{}
@@ -182,7 +184,7 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		sort.Slice(keys, func(i, j int) bool { return label("materials", keys[i]) < label("materials", keys[j]) })
 		lines := []string{}
 		for _, key := range keys {
-			lines = append(lines, fmt.Sprintf("%s — %s %s", label("materials", key), strings.ReplaceAll(workDecimal(totals[key], 3), ".", ","), materialUnits[key]))
+			lines = append(lines, fmt.Sprintf("%s · %s — %s %s", label("materials", key), materialOwners[key], strings.ReplaceAll(workDecimal(totals[key], 3), ".", ","), materialUnits[key]))
 		}
 		if len(lines) == 0 {
 			return "—"

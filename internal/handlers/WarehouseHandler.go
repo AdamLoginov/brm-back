@@ -100,6 +100,7 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		workReferenceInput
+		IsContractor       *bool   `json:"is_contractor"`       // новый код chat: совместимость с прежними формами
 		NomenclatureNumber *string `json:"nomenclature_number"` // новый код chat: пропуск поля при редактировании сохраняет номер
 		UnitPriceKopecks   *int64  `json:"unit_price_kopecks"`  // новый код chat: старые формы не меняют цену
 	}
@@ -143,6 +144,9 @@ func WarehouseHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		material.AgreementID = a
 		material.Name = input.Name
+		if input.IsContractor != nil {
+			material.IsContractor = *input.IsContractor
+		} // новый код chat
 		if input.NomenclatureNumber != nil { // новый код chat: пустая строка очищает номер
 			material.NomenclatureNumber = strings.TrimSpace(*input.NomenclatureNumber)
 		}

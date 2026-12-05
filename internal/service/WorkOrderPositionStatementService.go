@@ -401,7 +401,7 @@ func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, 
 		for _, material := range materials {
 			if amount, ok := item.usage[material.ID]; ok {
 				materialIndex++
-				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", "Материалы заказчика")
+				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", material.OwnerNote()) // новый код chat
 			}
 		}
 	}

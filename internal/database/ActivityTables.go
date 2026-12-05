@@ -56,6 +56,15 @@ func buildActivityTables() []ActivityTable {
 	settled := flag("is_settled", "Закрыто")
 
 	return []ActivityTable{
+		// новый код chat: публичные реквизиты и состав документов договора
+		table("work_statement_documents", "Ведомость объёмов работ", agreement, field("number", "Номер ведомости"), field("period", "Период"), field("workshop_name", "Цех"), field("block_name", "Блок"), field("position_label", "Позиция"), formatted("sheet", "Строки ведомости", "statementRows")),
+		table("completed_work_acts", "Акт выполненных работ", agreement, field("number", "Номер акта"), field("period", "Период"),
+			formatted("snapshot", "Ведомости", "actDocuments"), formatted("snapshot", "Разделы и работы", "actSections"), formatted("snapshot", "Материалы", "actMaterials"),
+			formatted("snapshot", "Объект строительства", "act:construction"), formatted("snapshot", "Объект", "act:object"), formatted("snapshot", "Дата", "act:date"), formatted("snapshot", "Начало периода", "act:from"), formatted("snapshot", "Конец периода", "act:to"), formatted("snapshot", "Договор подряда", "act:contract"), formatted("snapshot", "Заказчик", "act:customer"),
+			formatted("snapshot", "Стоимость человеко-часа", "act:rate"), formatted("snapshot", "Часы", "act:hours"), formatted("snapshot", "Стоимость работ", "act:labor"), formatted("snapshot", "Стоимость материалов", "act:material_total"), formatted("snapshot", "Итого", "act:total"), formatted("snapshot", "Подписанты", "actSigners")),
+		table("transfer_acts", "Акт приёма-передачи", agreement, field("number", "Номер акта"), field("period", "Период"), date, field("contractor", "Исполнитель"), field("customer", "Заказчик"), field("basis", "Основание"), field("work_description", "Наименование работ"), field("contractor_signer", "Подпись исполнителя"), field("customer_signer", "Подпись заказчика"), formatted("sources", "Акты выполненных работ", "transferSources"), formatted("hours", "Часы", "hundredths"), money("labor", "Стоимость работ"), money("materials", "Материалы подрядчика"), money("vat", "НДС"), money("total", "Итого")),
+		table("act_signer_settings", "Подписанты актов выполненных работ", agreement, formatted("signatures", "Подписанты", "signatureList")),
+		table("transfer_signer_settings", "Подписанты актов приёма-передачи", agreement, field("contractor_signer", "Исполнитель"), field("customer_signer", "Заказчик")),
 		table("agreements", "Договор",
 			name, field("short_name", "Краткое наименование"), field("number", "Номер договора"),
 			field("customer", "Заказчик"), field("address", "Адрес"), field("price", "Стоимость, ₽"),
@@ -176,6 +185,7 @@ func buildActivityTables() []ActivityTable {
 			formatted("quantity_hundredths", "Объём в прежнем формате", "hundredths"), hours,
 			flag("hours_not_specified", "Часы не указаны"), flag("accounted", "Не учтена")),
 		table("warehouse_materials", "Материал склада", agreement, workshop, name, unit,
+			flag("is_contractor", "Материал подрядчика"), // новый код chat
 			field("nomenclature_number", "Номенклатурный номер"), money("unit_price_kopecks", "Цена за единицу")),
 		table("warehouse_receipts", "Приход материала", warehouseMaterial, date, quantity),
 		table("work_order_materials", "Материал работы", ref("task_id", "Работа", "work_order_tasks"), warehouseMaterial, quantity),
