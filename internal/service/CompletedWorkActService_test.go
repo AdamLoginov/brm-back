@@ -81,6 +81,26 @@ func TestCompletedWorkAct(t *testing.T) {
 		t.Fatal(secondPreview, err)
 	}
 	mixed.SignerWorkshopID = f.other.ID + f.shop.ID + 100
+	// новый код chat: старый пустой снимок двух цехов требует выбора, одного — заполняется автоматически.
+	historical := secondPreview
+	historical.ID = 123
+	historical.Snapshot.SignerWorkshopID, historical.Snapshot.SignerWorkshop = 0, ""
+	historical.Snapshot.Signatures = models.ActSignatures{}
+	snap := historical.Snapshot
+	if err := applyActSigners(f.db, f.a.ID, historical, ActInput{}, &snap); err == nil {
+		t.Fatal("смешанный акт остался без выбора цеха")
+	}
+	if err := applyActSigners(f.db, f.a.ID, historical, ActInput{SignerWorkshopID: f.other.ID}, &snap); err != nil || len(snap.Signatures.Accepted) != 1 {
+		t.Fatal("подписи выбранного цеха", err)
+	}
+	snap.Sections = snap.Sections[:1]
+	if err := applyActSigners(f.db, f.a.ID, historical, ActInput{}, &snap); err != nil || len(snap.Signatures.Passed) != 1 {
+		t.Fatal("подписи единственного цеха", err)
+	}
+	historical.Snapshot.SignerWorkshopID = f.shop.ID
+	if err := applyActSigners(f.db, f.a.ID, historical, ActInput{UseWorkshopSigners: true}, &snap); err != nil || len(snap.Signatures.Passed) != 1 {
+		t.Fatal("явное заполнение", err)
+	}
 	if _, err := MakeCompletedAct(f.db, f.a.ID, 0, mixed, false); err == nil {
 		t.Fatal("принят посторонний цех")
 	}

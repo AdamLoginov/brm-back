@@ -48,20 +48,21 @@ func AttachStatementActs(db *gorm.DB, agreement uint, list []models.WorkStatemen
 }
 
 type ActInput struct {
-	refresh          bool              // новый код chat: включается только обработчиком явного обновления
-	SignerWorkshop   string            `json:"signer_workshop"`    // новый код chat
-	SignerWorkshopID uint              `json:"signer_workshop_id"` // новый код chat
-	Number           string            `json:"number"`
-	Period           string            `json:"period"`
-	Construction     string            `json:"construction"`
-	Object           string            `json:"object"`
-	Date             string            `json:"date"`
-	From             string            `json:"from"`
-	To               string            `json:"to"`
-	Rate             int64             `json:"rate"`
-	Version          uint              `json:"version"`
-	Documents        []uint            `json:"documents"`
-	Prices           map[string]*int64 `json:"prices"`
+	UseWorkshopSigners bool              `json:"use_workshop_signers"` // новый код chat: явная замена подписей при редактировании
+	refresh            bool              // новый код chat: включается только обработчиком явного обновления
+	SignerWorkshop     string            `json:"signer_workshop"`    // новый код chat
+	SignerWorkshopID   uint              `json:"signer_workshop_id"` // новый код chat
+	Number             string            `json:"number"`
+	Period             string            `json:"period"`
+	Construction       string            `json:"construction"`
+	Object             string            `json:"object"`
+	Date               string            `json:"date"`
+	From               string            `json:"from"`
+	To                 string            `json:"to"`
+	Rate               int64             `json:"rate"`
+	Version            uint              `json:"version"`
+	Documents          []uint            `json:"documents"`
+	Prices             map[string]*int64 `json:"prices"`
 }
 
 func actSource(tx *gorm.DB, a, id uint, period string) (models.ActSection, error) {
@@ -350,7 +351,9 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 func applyActSigners(tx *gorm.DB, agreement uint, act models.CompletedWorkAct, in ActInput, s *models.ActSnapshot) error {
 	old := act.Snapshot
 	s.SignerWorkshopID, s.SignerWorkshop = old.SignerWorkshopID, old.SignerWorkshop
-	if in.refresh || len(s.Sections) == 0 || (act.ID != 0 && old.SignerWorkshop == "" && old.SignerWorkshopID == 0 && in.SignerWorkshop == "" && in.SignerWorkshopID == 0) {
+	// новый код chat: сохраняем исторические подписи только когда они действительно есть.
+	hasLegacyPeople := len(old.Signatures.Passed)+len(old.Signatures.Accepted) > 0
+	if in.refresh || len(s.Sections) == 0 || (hasLegacyPeople && !in.UseWorkshopSigners && act.ID != 0 && old.SignerWorkshop == "" && old.SignerWorkshopID == 0 && in.SignerWorkshop == "" && in.SignerWorkshopID == 0) {
 		return nil
 	}
 	var workshops []models.AgreementWorkshop
@@ -397,7 +400,7 @@ func applyActSigners(tx *gorm.DB, agreement uint, act models.CompletedWorkAct, i
 	}
 	shop := byID[selected]
 	s.SignerWorkshopID, s.SignerWorkshop = shop.ID, shop.Name
-	if act.ID != 0 && (oldID == selected || oldID == 0 && old.SignerWorkshop == shop.Name) {
+	if !in.UseWorkshopSigners && act.ID != 0 && (oldID == selected || oldID == 0 && old.SignerWorkshop == shop.Name) {
 		return nil
 	}
 	s.Signatures = models.ActSignatures{}
