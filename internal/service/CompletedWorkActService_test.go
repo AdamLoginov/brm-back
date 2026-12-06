@@ -70,6 +70,32 @@ func TestCompletedWorkAct(t *testing.T) {
 	if err != nil || empty.Snapshot.SignerWorkshop != f.other.Name || len(empty.Snapshot.Signatures.Passed) != 0 {
 		t.Fatal(empty, err)
 	}
+	// новый код chat: смешанный акт получает именно выбранный состав, даже после переименования цеха.
+	secondSigners := models.ActSignatures{Accepted: []models.StatementSigner{{Name: "Механик второго цеха", Position: "Механик"}}}
+	if err := f.db.Model(&f.other).Updates(models.AgreementWorkshop{Name: "Переименованный цех", ActSigners: &secondSigners}).Error; err != nil {
+		t.Fatal(err)
+	}
+	mixed.SignerWorkshop, mixed.SignerWorkshopID = "", f.other.ID
+	secondPreview, err := MakeCompletedAct(f.db, f.a.ID, 0, mixed, false)
+	if err != nil || secondPreview.Snapshot.SignerWorkshopID != f.other.ID || len(secondPreview.Snapshot.Signatures.Accepted) != 1 || secondPreview.Snapshot.Signatures.Accepted[0].Name != "Механик второго цеха" {
+		t.Fatal(secondPreview, err)
+	}
+	mixed.SignerWorkshopID = f.other.ID + f.shop.ID + 100
+	if _, err := MakeCompletedAct(f.db, f.a.ID, 0, mixed, false); err == nil {
+		t.Fatal("принят посторонний цех")
+	}
+	// новый код chat: пустая дата фиксируется, старые снимки получают дату договора.
+	if empty.Snapshot.ContractDate == nil || *empty.Snapshot.ContractDate != "" {
+		t.Fatal("Пустая дата договора не сохранена")
+	}
+	if err := f.db.Model(&f.a).Update("contract_date", "2026-06-22").Error; err != nil {
+		t.Fatal(err)
+	}
+	previous := empty
+	previous.Snapshot.ContractDate = nil
+	if err := ResolveActContractDate(f.db, &previous); err != nil || *previous.Snapshot.ContractDate != "2026-06-22" {
+		t.Fatal("Дата старого акта", err)
+	}
 	act, err := MakeCompletedAct(f.db, f.a.ID, 0, in, true)
 	if err != nil {
 		t.Fatal(err)
@@ -95,12 +121,41 @@ func TestCompletedWorkAct(t *testing.T) {
 		t.Fatal(list[0].Acts, err)
 	}
 	in.Version = act.Version
+	if err := f.db.Model(&f.shop).Select("ActSigners").Updates(models.AgreementWorkshop{ActSigners: &secondSigners}).Error; err != nil {
+		t.Fatal(err)
+	} // новый код chat
+	if err := f.db.Model(&f.a).Update("contract_date", "").Error; err != nil {
+		t.Fatal(err)
+	} // новый код chat
 	act, err = MakeCompletedAct(f.db, f.a.ID, act.ID, in, true)
 	if err != nil {
 		t.Fatal("редактирование исторического акта", err)
 	}
 	if err := f.db.Delete(&legacy).Error; err != nil {
 		t.Fatal(err)
+	}
+	if len(act.Snapshot.Signatures.Passed) != 1 || act.Snapshot.Signatures.Passed[0].Name != "Мастер первого цеха" {
+		t.Fatal("сохранённые подписи изменились")
+	} // новый код chat
+	// новый код chat: Excel и снимок используют одну дату после редактирования договора.
+	for _, sample := range []models.CompletedWorkAct{act, empty} {
+		raw, err := CompletedActExcel(sample)
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, err := excelize.OpenReader(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := book.GetCellValue(book.GetSheetName(0), "O18")
+		book.Close()
+		expected := ""
+		if sample.ID == act.ID {
+			expected = "22.06.2026"
+		}
+		if err != nil || value != expected {
+			t.Fatalf("O18=%q, ожидалось %q: %v", value, expected, err)
+		}
 	}
 	second := doc
 	second.ID = 0

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"project/internal/database"
 	"project/internal/models"
+	"time"
 )
 
 func GetAllAgreementHandler(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +33,17 @@ func GetDetailAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(agreement)
 }
 
+// новый код chat: пустая дата разрешена, заполненная должна быть календарной.
+func validContractDate(w http.ResponseWriter, value string) bool {
+	if value != "" {
+		if _, err := time.Parse("2006-01-02", value); err != nil {
+			http.Error(w, "Проверьте дату заключения договора", http.StatusBadRequest)
+			return false
+		}
+	}
+	return true
+}
+
 func CreateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	var agreement models.Agreement
 
@@ -42,6 +54,9 @@ func CreateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validContractDate(w, agreement.ContractDate) {
+		return
+	} // новый код chat
 	if err := database.ForRequest(r).Create(&agreement).Error; err != nil {
 		msg := "[Error] Ошибка при создании договора"
 		log.Println(msg)
@@ -63,7 +78,10 @@ func UpdateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select("Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "Status").Updates(agreement).Error; err != nil {
+	if !validContractDate(w, agreement.ContractDate) {
+		return
+	} // новый код chat
+	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select("Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "ContractDate", "Status").Updates(agreement).Error; err != nil {
 		msg := "[Error] Ошибка при обновлении данных договора"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)

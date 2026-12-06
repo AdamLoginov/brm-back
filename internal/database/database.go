@@ -21,6 +21,17 @@ func InitDB() {
 		panic("не удалось подключиться к базе данных")
 	}
 
+	// новый код chat: заполняем известную дату только при добавлении колонки.
+	if DB.Migrator().HasTable(&models.Agreement{}) && !DB.Migrator().HasColumn(&models.Agreement{}, "ContractDate") {
+		if err := DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Migrator().AddColumn(&models.Agreement{}, "ContractDate"); err != nil {
+				return err
+			}
+			return tx.Model(&models.Agreement{}).Where("trim(number) IN ?", []string{"100-10-05/53230", "100-10-05/53230 от 22.06.2026г."}).UpdateColumn("contract_date", "2026-06-22").Error
+		}); err != nil {
+			panic(err)
+		}
+	}
 	// новый код chat: удаляем только устаревшие суммы алиментов за табель
 	if err := migrateEmployeeAlimony(DB); err != nil {
 		panic(err)

@@ -172,12 +172,13 @@ func WorkStatementDocumentHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		err = query.Omit("workbook").First(&doc, id).Error
+		err = query.First(&doc, id).Error // новый код chat: геометрия листа из сохранённого файла
 		if err == nil {
 			var status string
 			status, err = service.StatementSourceStatus(db, &doc)
 			if err == nil {
-				workJSON(w, map[string]any{"document": doc, "rows": json.RawMessage(doc.Sheet), "status": status})
+				workJSON(w, map[string]any{"document": doc, "rows": json.RawMessage(doc.Sheet), "status": status,
+					"print_last_row": service.StatementPrintLastRow(doc.Workbook)}) // новый код chat
 				return
 			}
 		}

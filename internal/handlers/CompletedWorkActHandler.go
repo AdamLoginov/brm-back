@@ -185,6 +185,9 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		var act models.CompletedWorkAct
 		err = db.Where("agreement_id=?", a).First(&act, id).Error
+		if err == nil { // новый код chat: общее значение для предпросмотра и Excel
+			err = service.ResolveActContractDate(db, &act)
+		}
 		if err == nil {
 			if !strings.HasSuffix(r.Pattern, "/excel") {
 				var ref TransferReference

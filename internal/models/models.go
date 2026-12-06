@@ -300,6 +300,7 @@ type Agreement struct {
 	Address      string         `gorm:"not null" json:"address"`
 	Price        float64        `json:"price"`
 	DateEnd      string         `json:"date_end"`
+	ContractDate string         `json:"contract_date"` // новый код chat: дата заключения договора
 	Status       string         `json:"status"`
 	Estimate     []Estimate     `gorm:"foreignKey:AgreementID" json:"estimate,omitempty"`
 	Expenses     []Expenses     `gorm:"foreignKey:AgreementID" json:"expenses"`

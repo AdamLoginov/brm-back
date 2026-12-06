@@ -33,7 +33,8 @@ type ActSection struct {
 	Materials    []ActMaterial `json:"materials"`
 }
 type ActSnapshot struct {
-	SignerWorkshop      string        `json:"signer_workshop,omitempty"` // новый код chat
+	SignerWorkshop      string        `json:"signer_workshop,omitempty"`    // новый код chat
+	SignerWorkshopID    uint          `json:"signer_workshop_id,omitempty"` // новый код chat: идентификатор сохраняется при переименовании
 	Construction        string        `json:"construction"`
 	Object              string        `json:"object"`
 	Date                string        `json:"date"`
@@ -41,6 +42,7 @@ type ActSnapshot struct {
 	To                  string        `json:"to"`
 	Rate                int64         `json:"rate"`
 	Contract            string        `json:"contract"`
+	ContractDate        *string       `json:"contract_date,omitempty"` // новый код chat: nil только у старого снимка
 	Customer            string        `json:"customer"`
 	Signatures          ActSignatures `json:"signatures"`
 	Sections            []ActSection  `json:"sections"`

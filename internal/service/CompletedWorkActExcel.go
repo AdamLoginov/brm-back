@@ -82,8 +82,9 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	}
 	paymentRow := laborRow + 1
 	signerRow := paymentRow + 1
-	signers := append(append([]models.StatementSigner{}, s.Signatures.Passed...), s.Signatures.Accepted...)
-	for i := 1; i < len(signers); i++ {
+	// новый код chat: для пустой роли в печатной форме остаётся место для подписи.
+	signatureRows := max(1, len(s.Signatures.Passed)) + max(1, len(s.Signatures.Accepted))
+	for i := 1; i < signatureRows; i++ {
 		check(f.DuplicateRowTo(sheet, signerRow, signerRow+i))
 	}
 	put("G2", "к Договору № "+s.Contract)
@@ -91,6 +92,31 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	put("C13", s.Construction)
 	put("C15", s.Object)
 	put("O17", s.Contract)
+	// новый код chat: настоящая дата Excel с исходным оформлением ячейки.
+	if s.ContractDate == nil || *s.ContractDate == "" {
+		put("O18", nil)
+	} else {
+		d, e := time.Parse("2006-01-02", *s.ContractDate)
+		if e != nil {
+			return nil, e
+		}
+		styleID, e := f.GetCellStyle(sheet, "O18")
+		if e != nil {
+			return nil, e
+		}
+		style, e := f.GetStyle(styleID)
+		if e != nil {
+			return nil, e
+		}
+		format := "dd.mm.yyyy"
+		style.NumFmt, style.CustomNumFmt = 0, &format
+		styleID, e = f.NewStyle(style)
+		if e != nil {
+			return nil, e
+		}
+		put("O18", d)
+		check(f.SetCellStyle(sheet, "O18", "O18", styleID))
+	}
 	// новый код chat: месяц и год в заголовке печатной формы.
 	period, errPeriod := time.Parse("2006-01", act.Period)
 	if errPeriod != nil {
@@ -152,17 +178,35 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	formula(fmt.Sprintf("K%d", laborRow), strings.Join(amounts, "+"))
 	formula(fmt.Sprintf("K%d", paymentRow), payFormula)
 	formula(fmt.Sprintf("K%d", totals+1), fmt.Sprintf("K%d+K%d", totals+4, paymentRow))
-	for i, p := range signers {
-		row := signerRow + i
-		role := "Принял:"
-		if i < len(s.Signatures.Passed) {
-			role = "Сдал:"
+	// новый код chat: сохраняем порядок и объединения строки образца, роль пишем один раз.
+	row := signerRow
+	for _, group := range []struct {
+		role   string
+		people []models.StatementSigner
+	}{
+		{"Сдал:", s.Signatures.Passed}, {"Принял:", s.Signatures.Accepted},
+	} {
+		for i := 0; i < max(1, len(group.people)); i++ {
+			role := ""
+			var person models.StatementSigner
+			if len(group.people) > 0 {
+				person = group.people[i]
+				if i == 0 {
+					role = group.role
+				}
+			}
+			put(fmt.Sprintf("C%d", row), role)
+			put(fmt.Sprintf("D%d", row), person.Position)
+			put(fmt.Sprintf("L%d", row), person.Name)
+			lines := 0
+			for _, line := range strings.Split(person.Position, "\n") {
+				lines += 1 + utf8.RuneCountInString(line)/28
+			}
+			check(f.SetRowHeight(sheet, row, min(409, max(25.15, float64(lines*16+5)))))
+			row++
 		}
-		put(fmt.Sprintf("C%d", row), role)
-		put(fmt.Sprintf("D%d", row), p.Position)
-		put(fmt.Sprintf("L%d", row), p.Name)
 	}
-	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$Q$%d", sheet, signerRow+max(1, len(signers))-1)}))
+	check(f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: sheet, RefersTo: fmt.Sprintf("'%s'!$A$1:$Q$%d", sheet, row-1)}))
 	if err != nil {
 		return nil, err
 	}

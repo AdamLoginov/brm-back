@@ -15,6 +15,27 @@ import (
 	"project/internal/models"
 )
 
+// новый код chat: нижняя граница сохранённой формы включает пустые строки подписантов.
+func StatementPrintLastRow(workbook []byte) int {
+	file, err := excelize.OpenReader(bytes.NewReader(workbook))
+	if err != nil {
+		return 0
+	}
+	defer file.Close()
+	for _, name := range file.GetDefinedName() {
+		if name.Name == "_xlnm.Print_Area" {
+			_, end, ok := strings.Cut(name.RefersTo, ":")
+			if ok {
+				_, row, err := excelize.CellNameToCoordinates(strings.ReplaceAll(end, "$", ""))
+				if err == nil {
+					return row
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func statementFilePart(value string, limit int) string {
 	name := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune(`\/:*?"<>|[]`, r) {

@@ -48,19 +48,20 @@ func AttachStatementActs(db *gorm.DB, agreement uint, list []models.WorkStatemen
 }
 
 type ActInput struct {
-	refresh        bool              // новый код chat: включается только обработчиком явного обновления
-	SignerWorkshop string            `json:"signer_workshop"` // новый код chat
-	Number         string            `json:"number"`
-	Period         string            `json:"period"`
-	Construction   string            `json:"construction"`
-	Object         string            `json:"object"`
-	Date           string            `json:"date"`
-	From           string            `json:"from"`
-	To             string            `json:"to"`
-	Rate           int64             `json:"rate"`
-	Version        uint              `json:"version"`
-	Documents      []uint            `json:"documents"`
-	Prices         map[string]*int64 `json:"prices"`
+	refresh          bool              // новый код chat: включается только обработчиком явного обновления
+	SignerWorkshop   string            `json:"signer_workshop"`    // новый код chat
+	SignerWorkshopID uint              `json:"signer_workshop_id"` // новый код chat
+	Number           string            `json:"number"`
+	Period           string            `json:"period"`
+	Construction     string            `json:"construction"`
+	Object           string            `json:"object"`
+	Date             string            `json:"date"`
+	From             string            `json:"from"`
+	To               string            `json:"to"`
+	Rate             int64             `json:"rate"`
+	Version          uint              `json:"version"`
+	Documents        []uint            `json:"documents"`
+	Prices           map[string]*int64 `json:"prices"`
 }
 
 func actSource(tx *gorm.DB, a, id uint, period string) (models.ActSection, error) {
@@ -180,6 +181,19 @@ func actAmount(quantity, price, scale int64) (int64, error) {
 	return (quantity*price + scale/2) / scale, nil
 }
 
+// новый код chat: для прежних снимков получаем дату договора при чтении.
+func ResolveActContractDate(db *gorm.DB, act *models.CompletedWorkAct) error {
+	if act.Snapshot.ContractDate != nil {
+		return nil
+	}
+	var agreement models.Agreement
+	if err := db.Select("contract_date").Where("id = ?", act.AgreementID).Find(&agreement).Error; err != nil {
+		return err
+	}
+	act.Snapshot.ContractDate = &agreement.ContractDate
+	return nil
+}
+
 func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.CompletedWorkAct, error) {
 	var act models.CompletedWorkAct
 	build := func(tx *gorm.DB) error {
@@ -212,6 +226,10 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 				return errors.New("Акт изменился. Откройте его заново")
 			}
 			s.Contract, s.Customer, s.Signatures = act.Snapshot.Contract, act.Snapshot.Customer, act.Snapshot.Signatures
+			if err := ResolveActContractDate(tx, &act); err != nil { // новый код chat
+				return err
+			}
+			s.ContractDate = act.Snapshot.ContractDate
 			if in.Period == act.Period {
 				for _, sec := range act.Snapshot.Sections {
 					old[sec.DocumentID] = sec
@@ -223,6 +241,7 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 				return err
 			}
 			s.Contract, s.Customer = agreement.Number, agreement.Customer
+			s.ContractDate = &agreement.ContractDate // новый код chat: сохраняем в том числе пустую дату
 		}
 		seen := map[uint]bool{}
 		links, err := statementActLinks(tx, a)
@@ -308,44 +327,8 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 		}
 		s.Total = s.MaterialTotal + s.Labor
 		// новый код chat: подписи прежних актов сохраняем при обычном редактировании.
-		shops := map[string]uint{}
-		for _, sec := range s.Sections {
-			if sec.WorkshopName != "" {
-				shops[sec.WorkshopName] = sec.WorkshopID
-			}
-		}
-		selected := in.SignerWorkshop
-		if in.refresh {
-			s.SignerWorkshop = act.Snapshot.SignerWorkshop
-		} else if id != 0 && act.Snapshot.SignerWorkshop == "" && selected == "" {
-			// Старый снимок уже содержит подписи, выбранные для договора.
-		} else if len(shops) > 0 {
-			if len(shops) == 1 {
-				for name := range shops {
-					selected = name
-				}
-			}
-			shopID, ok := shops[selected]
-			if !ok {
-				return errors.New("Выберите цех для подписантов из выбранных ведомостей")
-			}
-			s.SignerWorkshop = selected
-			if id == 0 || selected != act.Snapshot.SignerWorkshop {
-				var shop models.AgreementWorkshop
-				q := tx.Where("agreement_id=?", a)
-				if shopID != 0 {
-					q = q.Where("id=?", shopID)
-				} else {
-					q = q.Where("name=?", selected)
-				}
-				if err := q.Limit(1).Find(&shop).Error; err != nil {
-					return err
-				}
-				s.Signatures = models.ActSignatures{}
-				if shop.ActSigners != nil {
-					s.Signatures = *shop.ActSigners
-				}
-			}
+		if err := applyActSigners(tx, a, act, in, &s); err != nil { // новый код chat
+			return err
 		}
 		act.AgreementID, act.Number, act.Period, act.Snapshot = a, strings.TrimSpace(in.Number), in.Period, s
 		if save {
@@ -361,4 +344,65 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 		err = db.Transaction(build)
 	}
 	return act, err
+}
+
+// новый код chat: настройки выбираются в пределах договора, сохранённый состав сохраняется при редактировании.
+func applyActSigners(tx *gorm.DB, agreement uint, act models.CompletedWorkAct, in ActInput, s *models.ActSnapshot) error {
+	old := act.Snapshot
+	s.SignerWorkshopID, s.SignerWorkshop = old.SignerWorkshopID, old.SignerWorkshop
+	if in.refresh || len(s.Sections) == 0 || (act.ID != 0 && old.SignerWorkshop == "" && old.SignerWorkshopID == 0 && in.SignerWorkshop == "" && in.SignerWorkshopID == 0) {
+		return nil
+	}
+	var workshops []models.AgreementWorkshop
+	if err := tx.Where("agreement_id=?", agreement).Find(&workshops).Error; err != nil {
+		return err
+	}
+	byID := map[uint]models.AgreementWorkshop{}
+	byName := map[string]uint{}
+	for _, shop := range workshops {
+		byID[shop.ID] = shop
+		byName[shop.Name] = shop.ID
+	}
+	allowed := map[uint]bool{}
+	selected := in.SignerWorkshopID
+	oldID := old.SignerWorkshopID
+	for _, sec := range old.Sections {
+		if oldID == 0 && sec.WorkshopName == old.SignerWorkshop {
+			oldID = sec.WorkshopID
+		}
+	}
+	for _, sec := range s.Sections {
+		id := sec.WorkshopID
+		if id == 0 {
+			id = byName[sec.WorkshopName]
+		}
+		if _, ok := byID[id]; !ok {
+			return errors.New("Цех ведомости отсутствует в договоре")
+		}
+		allowed[id] = true
+		if selected == 0 && in.SignerWorkshop != "" && sec.WorkshopName == in.SignerWorkshop {
+			selected = id
+		}
+	}
+	if selected == 0 && in.SignerWorkshop != "" {
+		selected = byName[in.SignerWorkshop]
+	}
+	if len(allowed) == 1 && in.SignerWorkshopID == 0 && in.SignerWorkshop == "" {
+		for id := range allowed {
+			selected = id
+		}
+	}
+	if !allowed[selected] {
+		return errors.New("Выберите цех для подписантов из выбранных ведомостей")
+	}
+	shop := byID[selected]
+	s.SignerWorkshopID, s.SignerWorkshop = shop.ID, shop.Name
+	if act.ID != 0 && (oldID == selected || oldID == 0 && old.SignerWorkshop == shop.Name) {
+		return nil
+	}
+	s.Signatures = models.ActSignatures{}
+	if shop.ActSigners != nil {
+		s.Signatures = *shop.ActSigners
+	}
+	return nil
 }
