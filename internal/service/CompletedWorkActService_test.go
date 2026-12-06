@@ -49,12 +49,36 @@ func TestCompletedWorkAct(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := ActInput{Number: "24", Period: "2028-02", From: "2028-02-01", To: "2028-02-29", Date: "2028-02-29", Rate: 263241, Documents: []uint{doc.ID}}
+	// новый код chat: один цех выбирается автоматически, смешанный акт требует выбора.
+	f.shop.ActSigners = &models.ActSignatures{Passed: []models.StatementSigner{{Name: "Мастер первого цеха", Position: "Мастер"}}}
+	if err := f.db.Save(&f.shop).Error; err != nil {
+		t.Fatal(err)
+	}
+	otherDoc := doc
+	otherDoc.ID = 0
+	otherDoc.Kind, otherDoc.SourceID, otherDoc.WorkshopName = "shop", f.other.ID, f.other.Name
+	if err := f.db.Create(&otherDoc).Error; err != nil {
+		t.Fatal(err)
+	}
+	mixed := in
+	mixed.Documents = []uint{doc.ID, otherDoc.ID}
+	if _, err := MakeCompletedAct(f.db, f.a.ID, 0, mixed, false); err == nil {
+		t.Fatal("не запрошен цех")
+	}
+	mixed.SignerWorkshop = f.other.Name
+	empty, err := MakeCompletedAct(f.db, f.a.ID, 0, mixed, false)
+	if err != nil || empty.Snapshot.SignerWorkshop != f.other.Name || len(empty.Snapshot.Signatures.Passed) != 0 {
+		t.Fatal(empty, err)
+	}
 	act, err := MakeCompletedAct(f.db, f.a.ID, 0, in, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if act.Snapshot.Hours != 1200 || len(act.Snapshot.Materials) != 1 || act.Snapshot.Materials[0].Quantity != 80125 {
 		t.Fatal(act.Snapshot)
+	}
+	if act.Snapshot.SignerWorkshop != f.shop.Name || len(act.Snapshot.Signatures.Passed) != 1 {
+		t.Fatal(act.Snapshot.Signatures)
 	}
 	// новый код chat: старые дубли видны, новые запрещены, снятие связи освобождает ведомость.
 	if _, err := MakeCompletedAct(f.db, f.a.ID, 0, in, true); err == nil || !strings.Contains(err.Error(), "№ 24 от 29.02.2028") {

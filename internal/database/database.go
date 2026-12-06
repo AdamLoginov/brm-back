@@ -35,7 +35,7 @@ func InitDB() {
 	DB.AutoMigrate(
 		&models.TransferAct{}, &models.TransferActLink{}, &models.TransferSignerSettings{}, // новый код chat
 		&models.CompletedWorkAct{}, &models.ActSignerSettings{}, // новый код chat
-		&models.WorkStatementDocument{}, // новый код chat: снимки ведомостей
+		&models.WorkStatementDocument{},                                                                                       // новый код chat: снимки ведомостей
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
 		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
 		&models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
@@ -87,6 +87,21 @@ func InitDB() {
 	if err := migrateTaskAssignees(DB); err != nil {
 		panic(err)
 	}
+	if err := migrateWorkshopActSigners(DB); err != nil {
+		panic(err)
+	} // новый код chat
+}
+
+// новый код chat: сохраняем общие настройки и не перезаписываем настроенные цеха.
+func migrateWorkshopActSigners(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`UPDATE agreement_workshops AS w SET act_signers=s.signatures
+			FROM act_signer_settings AS s WHERE s.agreement_id=w.agreement_id
+			AND coalesce(s.migrated,0)=0 AND w.act_signers IS NULL`).Error; err != nil {
+			return err
+		}
+		return tx.Exec("UPDATE act_signer_settings SET migrated=1 WHERE coalesce(migrated,0)=0").Error
+	})
 }
 
 // --------- новый код chat: повторный запуск не возвращает снятых участников

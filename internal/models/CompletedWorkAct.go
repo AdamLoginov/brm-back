@@ -6,6 +6,7 @@ type ActSignatures struct {
 	Accepted []StatementSigner `json:"accepted"`
 }
 type ActSignerSettings struct {
+	Migrated    bool          // новый код chat: прежний набор переносится в существующие цеха один раз
 	AgreementID uint          `gorm:"primaryKey;autoIncrement:false"`
 	Signatures  ActSignatures `gorm:"serializer:json"`
 }
@@ -21,14 +22,18 @@ type ActMaterial struct {
 	Points       []string `json:"points,omitempty"`
 }
 type ActSection struct {
-	DocumentID uint          `json:"document_id"`
-	Name       string        `json:"name"`
-	Works      []string      `json:"works"`
-	Hours      int64         `json:"hours"` // сотые
-	Amount     int64         `json:"amount"`
-	Materials  []ActMaterial `json:"materials"`
+	SourceHash   string        `json:"source_hash,omitempty"`   // новый код chat: версия содержимого сохранённой ведомости
+	WorkshopID   uint          `json:"workshop_id,omitempty"`   // новый код chat
+	WorkshopName string        `json:"workshop_name,omitempty"` // новый код chat: цех сохранённой ведомости
+	DocumentID   uint          `json:"document_id"`
+	Name         string        `json:"name"`
+	Works        []string      `json:"works"`
+	Hours        int64         `json:"hours"` // сотые
+	Amount       int64         `json:"amount"`
+	Materials    []ActMaterial `json:"materials"`
 }
 type ActSnapshot struct {
+	SignerWorkshop      string        `json:"signer_workshop,omitempty"` // новый код chat
 	Construction        string        `json:"construction"`
 	Object              string        `json:"object"`
 	Date                string        `json:"date"`

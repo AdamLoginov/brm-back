@@ -3,11 +3,14 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"net/http"
 	"project/internal/database"
+	"project/internal/middleware"
 	"project/internal/models"
 	"project/internal/service"
+	"strconv"
 	"strings"
 )
 
@@ -31,10 +34,60 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch {
+	case strings.HasSuffix(r.Pattern, "/refresh-all") || strings.HasSuffix(r.Pattern, "/refresh"):
+		// новый код chat: ошибка одного документа не откатывает уже обновлённые акты.
+		changes, e := service.CompletedActChanges(db, a, id)
+		if e != nil {
+			workError(w, e)
+			return
+		}
+		var acts []models.CompletedWorkAct
+		q := db.Select("id,number").Where("agreement_id=?", a).Order("id")
+		if id != 0 {
+			q = q.Where("id=?", id)
+		}
+		if e = q.Find(&acts).Error; e != nil {
+			workError(w, e)
+			return
+		}
+		if id != 0 && len(acts) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		updated := 0
+		failures := []string{}
+		for _, act := range acts {
+			if len(changes[act.ID]) == 0 {
+				continue
+			}
+			done, e := service.RefreshCompletedAct(db, a, act.ID)
+			if e != nil {
+				failures = append(failures, fmt.Sprintf("Акт № %s: %s", act.Number, e))
+				continue
+			}
+			if done {
+				updated++
+			}
+		}
+		if updated == 0 {
+			middleware.SkipActivityLog(w)
+		}
+		workJSON(w, map[string]any{"updated": updated, "failures": failures})
+		return
 	case strings.HasSuffix(r.Pattern, "/signers"):
+		// новый код chat: доступ к настройкам только выбранного цеха договора.
+		shopID, parseErr := strconv.ParseUint(r.URL.Query().Get("workshop_id"), 10, 64)
+		if parseErr != nil || shopID == 0 {
+			http.Error(w, "Выберите цех", 400)
+			return
+		}
 		var signatures models.ActSignatures
 		if r.Method == "GET" {
-			signatures, err = service.ActSigners(db, a)
+			var shop models.AgreementWorkshop
+			err = db.Where("agreement_id=? AND id=?", a, shopID).First(&shop).Error
+			if err == nil && shop.ActSigners != nil {
+				signatures = *shop.ActSigners
+			}
 		} else {
 			if !workDecode(w, r, &signatures) {
 				return
@@ -48,7 +101,12 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			err = service.WorkTransaction(db, a, func(tx *gorm.DB) error {
-				return tx.Save(&models.ActSignerSettings{AgreementID: a, Signatures: signatures}).Error
+				var shop models.AgreementWorkshop
+				if err := tx.Where("agreement_id=? AND id=?", a, shopID).First(&shop).Error; err != nil {
+					return err
+				}
+				shop.ActSigners = &signatures
+				return tx.Model(&shop).Select("ActSigners").Updates(&shop).Error
 			})
 		}
 		if err == nil {
@@ -91,6 +149,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 	case id == 0:
 		// новый код chat: для таблицы выбираем из сохранённого снимка только реквизиты и итоги.
 		list := []struct {
+			Changes             []string `gorm:"-" json:"changes,omitempty"` // новый код chat
 			TransferReference   `gorm:"embedded"`
 			ID                  uint   `json:"id"`
 			Number              string `json:"number"`
@@ -112,6 +171,14 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			Joins("LEFT JOIN transfer_act_links l ON l.completed_work_act_id=completed_work_acts.id LEFT JOIN transfer_acts t ON t.id=l.transfer_act_id").
 			Where("completed_work_acts.agreement_id=?", a).Order("completed_work_acts.period DESC,completed_work_acts.id DESC").Scan(&list).Error
 		if err == nil {
+			changes, e := service.CompletedActChanges(db, a, 0)
+			if e != nil {
+				workError(w, e)
+				return
+			}
+			for i := range list {
+				list[i].Changes = changes[list[i].ID]
+			}
 			workJSON(w, list)
 			return
 		}
@@ -126,10 +193,16 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 					workError(w, err)
 					return
 				}
+				changes, e := service.CompletedActChanges(db, a, id)
+				if e != nil {
+					workError(w, e)
+					return
+				}
 				workJSON(w, struct {
 					models.CompletedWorkAct
 					TransferReference
-				}{act, ref})
+					Changes []string `json:"changes,omitempty"`
+				}{act, ref, changes[id]})
 				return
 			}
 			var data []byte

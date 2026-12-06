@@ -173,7 +173,7 @@ func buildActivityTables() []ActivityTable {
 		table("consumables", "Расходник", name, agreement, ref("category_id", "Категория", "consumable_categories"), field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
 
 		table("measurement_units", "Единица измерения", name),
-		table("agreement_workshops", "Цех", agreement, name, field("statement_signers", "Подписанты ведомости")),
+		table("agreement_workshops", "Цех", agreement, name, field("statement_signers", "Подписанты ведомости"), formatted("act_signers", "Подписанты актов выполненных работ", "signatureList")), // новый код chat
 		table("agreement_work_blocks", "Блок", agreement, workshop, name),
 		table("agreement_work_positions", "Позиция", agreement, block, field("number", "Номер позиции"), name),
 		table("work_order_books", "Книга наряд-заданий", agreement, month, year),

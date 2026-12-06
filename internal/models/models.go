@@ -33,6 +33,7 @@ type AgreementWorkshop struct {
 	Name             string                    `json:"name"`
 	NameKey          string                    `gorm:"uniqueIndex:workshop_name" json:"-"`
 	StatementSigners *WorkshopStatementSigners `gorm:"serializer:json" json:"statement_signers"` // новый код chat
+	ActSigners       *ActSignatures            `gorm:"serializer:json" json:"act_signers"`       // новый код chat: подписанты актов этого цеха
 }
 type AgreementWorkBlock struct {
 	ID          uint   `gorm:"primaryKey" json:"ID"`

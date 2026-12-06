@@ -9,6 +9,10 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	// новый код chat: обновление сохранённых актов из ведомостей.
+	for _,path:=range []string{"refresh-all","{actId}/refresh"} {
+		mux.HandleFunc("POST /api/agreements/{id}/work-orders/acts/"+path,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
+	}
 	for _, method := range []string{"GET","PUT"} { // новый код chat: настройки подписантов передачи
 		mux.HandleFunc(method+" /api/agreements/{id}/work-orders/transfers/signers",middleware.AuthMiddleware(handlers.TransferSignersHandler))
 	}
