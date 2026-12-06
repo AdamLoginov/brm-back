@@ -276,11 +276,10 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 			if err != nil {
 				return err
 			}
-			if sec.Amount > math.MaxInt64-s.Labor {
+			if sec.Hours > math.MaxInt64-s.Hours {
 				return errors.New("Сумма акта слишком велика")
 			}
 			s.Hours += sec.Hours
-			s.Labor += sec.Amount
 			s.Sections = append(s.Sections, sec)
 			for _, m := range sec.Materials {
 				idx, ok := indexes[m.Key]
@@ -323,10 +322,9 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 				}
 			}
 		}
-		if s.MaterialTotal > math.MaxInt64-s.Labor {
-			return errors.New("Сумма акта слишком велика")
-		}
-		s.Total = s.MaterialTotal + s.Labor
+		if err := CalculateCompletedActLabor(&s); err != nil {
+			return err
+		} // новый код chat
 		// новый код chat: подписи прежних актов сохраняем при обычном редактировании.
 		if err := applyActSigners(tx, a, act, in, &s); err != nil { // новый код chat
 			return err
@@ -345,6 +343,20 @@ func MakeCompletedAct(db *gorm.DB, a, id uint, in ActInput, save bool) (models.C
 		err = db.Transaction(build)
 	}
 	return act, err
+}
+
+// новый код chat: ФОТ округляется один раз после умножения всех часов акта на ставку.
+func CalculateCompletedActLabor(s *models.ActSnapshot) error {
+	labor, err := actAmount(s.Hours, s.Rate, 100)
+	if err != nil {
+		return err
+	}
+	if s.MaterialTotal > math.MaxInt64-labor {
+		return errors.New("Сумма акта слишком велика")
+	}
+	s.Labor = labor
+	s.Total = s.MaterialTotal + labor
+	return nil
 }
 
 // новый код chat: настройки выбираются в пределах договора, сохранённый состав сохраняется при редактировании.

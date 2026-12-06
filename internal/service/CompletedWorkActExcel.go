@@ -132,7 +132,7 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	put("O23", date(s.Date))
 	put("P23", date(s.From))
 	put("Q23", date(s.To))
-	var hours, amounts []string
+	var hours []string
 	for i, sec := range s.Sections {
 		row := 39 + 2*i
 		// новый код chat: у группы без позиции печатаем только название блока или цеха.
@@ -154,7 +154,6 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		put(fmt.Sprintf("J%d", row), float64(s.Rate)/100)
 		formula(fmt.Sprintf("K%d", row), fmt.Sprintf("ROUND(I%d*J%d,2)", row, row))
 		hours = append(hours, fmt.Sprintf("I%d", row))
-		amounts = append(amounts, fmt.Sprintf("K%d", row))
 		check(f.SetRowHeight(sheet, row, float64(min(409, 28+14*(utf8.RuneCountInString(text)/45)))))
 	}
 	for i, m := range materials {
@@ -204,7 +203,7 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		formula(fmt.Sprintf("K%d", totals+5), fmt.Sprintf("SUM(K%d:K%d)", firstMat+customerCount+gap, totals-1))
 		payFormula += fmt.Sprintf("+K%d", totals+5)
 	}
-	formula(fmt.Sprintf("K%d", laborRow), strings.Join(amounts, "+"))
+	formula(fmt.Sprintf("K%d", laborRow), "ROUND(D32*J39,2)") // новый код chat: общие часы × ставка первого раздела
 	formula(fmt.Sprintf("K%d", paymentRow), payFormula)
 	formula(fmt.Sprintf("K%d", totals+1), fmt.Sprintf("K%d+K%d", totals+4, paymentRow))
 	// новый код chat: сохраняем порядок и объединения строки образца, роль пишем один раз.

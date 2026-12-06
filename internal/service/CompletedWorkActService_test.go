@@ -38,7 +38,8 @@ func TestCompletedActExcelOwners(t *testing.T) {
 
 // новый код chat: проверяем отображаемый результат формулы после чтения скачанного файла.
 func TestCompletedActExcelFractionalHours(t *testing.T) {
-	act := models.CompletedWorkAct{Period: "2026-10", Snapshot: models.ActSnapshot{Sections: []models.ActSection{{Hours: 50000}, {Hours: 650}}}}
+	// новый код chat: при сложении отдельно округлённых строк сумма была бы на копейку больше.
+	act := models.CompletedWorkAct{Period: "2026-10", Snapshot: models.ActSnapshot{Hours: 50650, Rate: 10002, Sections: []models.ActSection{{Hours: 50025}, {Hours: 625}}}}
 	raw, err := CompletedActExcel(act)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +52,13 @@ func TestCompletedActExcelFractionalHours(t *testing.T) {
 	got, err := book.CalcCellValue(book.GetSheetName(0), "D32")
 	if err != nil || got != "506.5" {
 		t.Fatalf("D32=%q, ожидалось 506.5: %v", got, err)
+	}
+	if err := CalculateCompletedActLabor(&act.Snapshot); err != nil || act.Snapshot.Labor != 5066013 {
+		t.Fatal(act.Snapshot.Labor, err)
+	}
+	amount, err := book.CalcCellValue(book.GetSheetName(0), "D31", excelize.Options{RawCellValue: true})
+	if err != nil || amount != "50660.13" {
+		t.Fatal(amount, err)
 	}
 }
 

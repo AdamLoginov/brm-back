@@ -161,7 +161,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			Date                string `json:"date"`
 			Documents           int    `json:"documents"`
 			Hours               int64  `json:"hours"`
-			Rate                int64  `json:"rate"` // новый код chat: для предварительного расчёта передачи
+			Rate                int64  `json:"rate"`                 // новый код chat: для предварительного расчёта передачи
 			ContractorMaterials int64  `json:"contractor_materials"` // новый код chat
 			Labor               int64  `json:"labor"`
 		}{}
@@ -179,6 +179,13 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			for i := range list {
+				// новый код chat: тот же ФОТ для строк ранее созданных актов.
+				s := models.ActSnapshot{Hours: list[i].Hours, Rate: list[i].Rate}
+				if e := service.CalculateCompletedActLabor(&s); e != nil {
+					workError(w, e)
+					return
+				}
+				list[i].Labor = s.Labor
 				list[i].Changes = changes[list[i].ID]
 			}
 			workJSON(w, list)
@@ -192,6 +199,10 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			if !strings.HasSuffix(r.Pattern, "/excel") {
+				if e := service.CalculateCompletedActLabor(&act.Snapshot); e != nil {
+					workError(w, e)
+					return
+				} // новый код chat
 				act.Snapshot.Customer = service.CompletedActCustomer // новый код chat: в том числе для ранее сохранённых актов
 				var ref TransferReference
 				err = db.Table("transfer_acts t").Select("t.id AS transfer_id,t.number AS transfer_number,t.date AS transfer_date").Joins("JOIN transfer_act_links l ON l.transfer_act_id=t.id").Where("t.agreement_id=? AND l.completed_work_act_id=?", a, id).Scan(&ref).Error
