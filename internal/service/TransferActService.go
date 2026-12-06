@@ -38,7 +38,47 @@ func ReadTransfer(tx *gorm.DB, a, id uint) (models.TransferAct, error) {
 			break
 		}
 	}
-	return d, nil
+	err := CalculateTransferWork(&d) // новый код chat: используем часы и ставки сохранённого снимка
+	return d, err
+}
+
+// новый код chat: каждая строка работ округляется до копеек после объединения часов по ставке.
+func CalculateTransferWork(d *models.TransferAct) error {
+	d.WorkRows = nil
+	d.Hours, d.Labor = 0, 0
+	indices := map[int64]int{}
+	for _, s := range d.Sources {
+		if s.Hours < 0 || s.Hours > math.MaxInt64-d.Hours {
+			return errors.New("Недопустимое количество часов")
+		}
+		i, ok := indices[s.Rate]
+		if !ok {
+			i = len(d.WorkRows)
+			indices[s.Rate] = i
+			d.WorkRows = append(d.WorkRows, models.TransferSource{Rate: s.Rate})
+		}
+		d.WorkRows[i].Hours += s.Hours
+		d.Hours += s.Hours
+	}
+	for i := range d.WorkRows {
+		row := &d.WorkRows[i]
+		amount, err := actAmount(row.Hours, row.Rate, 100)
+		if err != nil {
+			return err
+		}
+		if amount > math.MaxInt64-d.Labor {
+			return errors.New("Сумма акта слишком велика")
+		}
+		row.Labor = amount
+		d.Labor += amount
+	}
+	if d.Materials < 0 || d.Materials > math.MaxInt64-d.Labor {
+		return errors.New("Сумма акта слишком велика")
+	}
+	d.Total = d.Labor + d.Materials
+	d.VAT = d.Total/122*22 + (d.Total%122*22+61)/122
+	d.Words = transferMoneyWords(d.Total)
+	return nil
 }
 func TransferSigners(db *gorm.DB, a uint) (models.TransferSignerSettings, error) {
 	var settings models.TransferSignerSettings
@@ -100,9 +140,7 @@ func SaveTransfer(db *gorm.DB, a, id uint, in TransferInput, refresh bool) (mode
 		d.Number, d.Date, d.Period, d.TransferFields = in.Number, in.Date, in.Period, in.TransferFields
 		d.AgreementID = a
 		d.Sources = nil
-		d.Labor = 0
 		d.Materials = 0 // новый код chat: сумма из снимков прикреплённых актов
-		d.Hours = 0
 		seen := map[uint]bool{}
 		for _, sourceID := range in.Acts {
 			if seen[sourceID] {
@@ -125,20 +163,15 @@ func SaveTransfer(db *gorm.DB, a, id uint, in TransferInput, refresh bool) (mode
 				}
 				s = models.TransferSource{ID: src.ID, Version: src.Version, Number: src.Number, Rate: src.Snapshot.Rate, Hours: src.Snapshot.Hours, Labor: src.Snapshot.Labor, ContractorMaterials: src.Snapshot.ContractorMaterials}
 			}
-			if s.Labor > math.MaxInt64-d.Labor || s.Hours > math.MaxInt64-d.Hours || s.ContractorMaterials > math.MaxInt64-d.Materials {
+			if s.ContractorMaterials > math.MaxInt64-d.Materials {
 				return errors.New("Сумма акта слишком велика")
 			}
 			d.Materials += s.ContractorMaterials
-			d.Labor += s.Labor
-			d.Hours += s.Hours
 			d.Sources = append(d.Sources, s)
 		}
-		if d.Materials > math.MaxInt64-d.Labor {
-			return errors.New("Сумма акта слишком велика")
+		if err := CalculateTransferWork(&d); err != nil {
+			return err
 		}
-		d.Total = d.Labor + d.Materials
-		d.VAT = d.Total/122*22 + (d.Total%122*22+61)/122
-		d.Words = transferMoneyWords(d.Total)
 		d.Count = len(d.Sources)
 		d.Version++
 		if err := tx.Save(&d).Error; err != nil {

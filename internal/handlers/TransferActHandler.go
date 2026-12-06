@@ -70,7 +70,17 @@ func TransferActHandler(w http.ResponseWriter, r *http.Request) {
 	case "GET":
 		if id == 0 {
 			list := []models.TransferAct{}
-			err = db.Omit("sources").Where("agreement_id=?", a).Order("period DESC, id DESC").Find(&list).Error
+			err = db.Where("agreement_id=?", a).Order("period DESC, id DESC").Find(&list).Error
+			// новый код chat: суммы в списке учитывают прежние сохранённые снимки по тем же правилам.
+			if err == nil {
+				for i := range list {
+					if err = service.CalculateTransferWork(&list[i]); err != nil {
+						break
+					}
+					list[i].Sources = nil
+					list[i].WorkRows = nil
+				}
+			}
 			if err == nil {
 				workJSON(w, list)
 				return

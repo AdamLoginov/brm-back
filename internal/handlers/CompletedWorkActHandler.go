@@ -161,6 +161,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			Date                string `json:"date"`
 			Documents           int    `json:"documents"`
 			Hours               int64  `json:"hours"`
+			Rate                int64  `json:"rate"` // новый код chat: для предварительного расчёта передачи
 			ContractorMaterials int64  `json:"contractor_materials"` // новый код chat
 			Labor               int64  `json:"labor"`
 		}{}
@@ -168,7 +169,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 			coalesce(t.id,0) AS transfer_id, coalesce(t.number,0) AS transfer_number, coalesce(t.date,'') AS transfer_date,
 			json_extract(snapshot,'$.object') AS object, json_extract(snapshot,'$.construction') AS construction,
 			json_extract(snapshot,'$.date') AS date, json_array_length(snapshot,'$.sections') AS documents,
-			json_extract(snapshot,'$.hours') AS hours, json_extract(snapshot,'$.labor') AS labor, coalesce(json_extract(snapshot,'$.contractor_materials'),0) AS contractor_materials`).
+			json_extract(snapshot,'$.hours') AS hours, json_extract(snapshot,'$.rate') AS rate, json_extract(snapshot,'$.labor') AS labor, coalesce(json_extract(snapshot,'$.contractor_materials'),0) AS contractor_materials`).
 			Joins("LEFT JOIN transfer_act_links l ON l.completed_work_act_id=completed_work_acts.id LEFT JOIN transfer_acts t ON t.id=l.transfer_act_id").
 			Where("completed_work_acts.agreement_id=?", a).Order("completed_work_acts.period DESC,completed_work_acts.id DESC").Scan(&list).Error
 		if err == nil {

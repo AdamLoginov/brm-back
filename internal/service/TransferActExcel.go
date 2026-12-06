@@ -88,18 +88,12 @@ func TransferExcel(d models.TransferAct) ([]byte, error) {
 	}
 	months := strings.Fields("январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь")
 	suffix := fmt.Sprintf(" за %s %d г.", months[period.Month()-1], period.Year())
-	groups := []models.TransferSource{}
-	indices := map[int64]int{}
+	if err := CalculateTransferWork(&d); err != nil {
+		return nil, err
+	} // новый код chat
+	groups := d.WorkRows
 	numbers := []string{}
 	for _, s := range d.Sources {
-		i, ok := indices[s.Rate]
-		if !ok {
-			i = len(groups)
-			indices[s.Rate] = i
-			groups = append(groups, models.TransferSource{Rate: s.Rate})
-		}
-		groups[i].Hours += s.Hours
-		groups[i].Labor += s.Labor
 		numbers = append(numbers, s.Number)
 	}
 	delta := len(groups) - 1
@@ -168,6 +162,13 @@ func TransferExcel(d models.TransferAct) ([]byte, error) {
 		delta--
 	}
 	put("AD", 19+delta, float64(d.Total)/100)
+	// новый код chat: после перестановки строк сохраняем формулу часов на ставку.
+	for i := range groups {
+		r := 17 + i
+		if err == nil {
+			err = f.SetCellFormula(sheet, fmt.Sprintf("AD%d", r), fmt.Sprintf("ROUND(U%d*Z%d,2)", r, r))
+		}
+	}
 	put("AD", 20+delta, float64(d.VAT)/100)
 	put("B", 22+delta, "Всего оказано услуг на сумму")
 	put("J", 22+delta, float64(d.Total)/100)

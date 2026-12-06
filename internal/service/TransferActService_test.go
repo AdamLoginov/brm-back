@@ -56,6 +56,12 @@ func TestTransferAct(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer book.Close()
+	// новый код chat: выгрузка пересчитывает ту же строку, что видна в предпросмотре.
+	formula, err := book.GetCellFormula(book.GetSheetName(0), "AD17")
+	value, calcErr := book.CalcCellValue(book.GetSheetName(0), "AD17", excelize.Options{RawCellValue: true})
+	if err != nil || calcErr != nil || formula != "ROUND(U17*Z17,2)" || value != "200" || len(d.WorkRows) != 2 || d.WorkRows[0].Labor != 20000 {
+		t.Fatal(formula, value, d.WorkRows, err, calcErr)
+	}
 	for cell, want := range map[string]string{"B7": "Акт выполненных работ № 4 от 31.10.2026 г.", "D17": "Ремонт за октябрь 2026 г.", "U17": "2", "B19": "3", "D19": "Материалы подрядчика за октябрь 2026 г.", "AD19": "820", "AD20": "1220", "AD21": "220", "U34": "Заказчик", "B32": "ИСПОЛНИТЕЛЬ"} {
 		got, err := book.GetCellValue(book.GetSheetName(0), cell, excelize.Options{RawCellValue: true})
 		if err != nil || got != want {
@@ -72,7 +78,7 @@ func TestTransferAct(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.Version++
-	source.Snapshot.Labor += 100
+	source.Snapshot.Hours++ // новый код chat: изменение часов повышает стоимость работ на рубль
 	if err = f.db.Save(&source).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +151,15 @@ func TestTransferAct(t *testing.T) {
 	in.Number = 5
 	if _, err = SaveTransfer(f.db, f.a.ID, 0, in, false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// новый код chat: округление после сложения часов, прежняя сумма источника не участвует.
+func TestTransferGroupedFractionalHours(t *testing.T) {
+	d := models.TransferAct{Sources: []models.TransferSource{
+		{Rate: 263241, Hours: 50, Labor: 1}, {Rate: 263241, Hours: 50, Labor: 1}, {Rate: 10001, Hours: 50},
+	}}
+	if err := CalculateTransferWork(&d); err != nil || d.Labor != 268242 || d.Total != 268242 || d.WorkRows[1].Labor != 5001 {
+		t.Fatal(d, err)
 	}
 }

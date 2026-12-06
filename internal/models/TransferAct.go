@@ -10,6 +10,7 @@ type TransferAct struct {
 	Version        uint   `json:"version"`
 	TransferFields `gorm:"embedded"`
 	Sources        []TransferSource `gorm:"serializer:json" json:"sources"`
+	WorkRows       []TransferSource `gorm:"-" json:"work_rows,omitempty"` // новый код chat: часы и стоимость по каждой ставке
 	Hours          int64            `json:"hours"`
 	Labor          int64            `json:"labor"`
 	Total          int64            `json:"total"`
