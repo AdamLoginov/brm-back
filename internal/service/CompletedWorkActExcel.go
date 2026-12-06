@@ -15,6 +15,9 @@ import (
 //go:embed templates/completed_work_act.xlsx
 var completedActTemplate []byte
 
+// новый код chat: единый печатный реквизит заказчика для предпросмотра и Excel.
+const CompletedActCustomer = `ПАО "ППГХО" ИНН 7530000048, КПП 75300210021, 674673, Забайкальский край, Краснокаменский район, г. Краснокаменск, пр-т Строителей, 11`
+
 func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(completedActTemplate))
 	if err != nil {
@@ -88,7 +91,8 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		check(f.DuplicateRowTo(sheet, signerRow, signerRow+i))
 	}
 	put("G2", "к Договору № "+s.Contract)
-	put("C9", s.Customer)
+	put("C9", CompletedActCustomer)
+	check(f.SetRowHeight(sheet, 9, 36)) // новый код chat: место для переноса адреса в объединённой C9:M9
 	put("C13", s.Construction)
 	put("C15", s.Object)
 	put("O17", s.Contract)

@@ -121,6 +121,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 		var act models.CompletedWorkAct
 		act, err = service.MakeCompletedAct(db, a, id, in, !strings.HasSuffix(r.Pattern, "/preview"))
 		if err == nil {
+			act.Snapshot.Customer = service.CompletedActCustomer // новый код chat: печатная форма редактора
 			workJSON(w, act)
 			return
 		}
@@ -190,6 +191,7 @@ func CompletedWorkActHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			if !strings.HasSuffix(r.Pattern, "/excel") {
+				act.Snapshot.Customer = service.CompletedActCustomer // новый код chat: в том числе для ранее сохранённых актов
 				var ref TransferReference
 				err = db.Table("transfer_acts t").Select("t.id AS transfer_id,t.number AS transfer_number,t.date AS transfer_date").Joins("JOIN transfer_act_links l ON l.transfer_act_id=t.id").Where("t.agreement_id=? AND l.completed_work_act_id=?", a, id).Scan(&ref).Error
 				if err != nil {
