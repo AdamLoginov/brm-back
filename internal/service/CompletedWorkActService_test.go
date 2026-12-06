@@ -36,6 +36,24 @@ func TestCompletedActExcelOwners(t *testing.T) {
 	}
 }
 
+// новый код chat: проверяем отображаемый результат формулы после чтения скачанного файла.
+func TestCompletedActExcelFractionalHours(t *testing.T) {
+	act := models.CompletedWorkAct{Period: "2026-10", Snapshot: models.ActSnapshot{Sections: []models.ActSection{{Hours: 50000}, {Hours: 650}}}}
+	raw, err := CompletedActExcel(act)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := excelize.OpenReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer book.Close()
+	got, err := book.CalcCellValue(book.GetSheetName(0), "D32")
+	if err != nil || got != "506.5" {
+		t.Fatalf("D32=%q, ожидалось 506.5: %v", got, err)
+	}
+}
+
 func TestCompletedWorkAct(t *testing.T) {
 	f := newWorkFixture(t)
 	if err := f.db.AutoMigrate(&models.ActSignerSettings{}, &models.CompletedWorkAct{}, &models.WorkStatementDocument{}); err != nil {

@@ -175,6 +175,21 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 		}
 	}
 	formula("D32", strings.Join(hours, "+"))
+	// новый код chat: общий формат показывает дробные часы, сохраняя оформление шаблона.
+	styleID, errStyle := f.GetCellStyle(sheet, "D32")
+	if errStyle != nil {
+		return nil, errStyle
+	}
+	hourStyle, errStyle := f.GetStyle(styleID)
+	if errStyle != nil {
+		return nil, errStyle
+	}
+	hourStyle.NumFmt, hourStyle.CustomNumFmt = 0, nil
+	styleID, errStyle = f.NewStyle(hourStyle)
+	if errStyle != nil {
+		return nil, errStyle
+	}
+	check(f.SetCellStyle(sheet, "D32", "D32", styleID))
 	formula("D31", fmt.Sprintf("K%d", laborRow))
 	formula("D29", fmt.Sprintf("K%d", totals+1))
 	if customerCount > 0 {
