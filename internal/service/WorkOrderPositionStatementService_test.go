@@ -4,6 +4,7 @@ package service
 import (
 	"archive/zip" // новый код chat
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"github.com/xuri/excelize/v2"
 	"project/internal/models" // новый код chat
@@ -152,6 +153,79 @@ func TestWorkBlockStatement(t *testing.T) {
 	}
 	if _, err := BuildWorkOrderBlockStatement(f.db, f.a.ID, f.book.ID, 99999); err == nil {
 		t.Fatal("unknown block accepted")
+	}
+}
+
+// новый код chat: строка предпросмотра и A10 скачанного снимка для каждой группы.
+func TestStatementGroupHeading(t *testing.T) {
+	f := newWorkFixture(t)
+	if err := f.db.AutoMigrate(&models.WorkStatementDocument{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&f.shop).Update("name", "Цех № 2.").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&models.AgreementWorkBlock{}).Where("id=?", f.position.BlockID).Update("name", "№  7.").Error; err != nil {
+		t.Fatal(err)
+	}
+	in := f.input()
+	loose := in.Tasks[0]
+	loose.PositionID, loose.BlockID, loose.Materials = 0, f.position.BlockID, nil
+	in.Tasks = append(in.Tasks, loose)
+	loose.BlockID = 0
+	in.Tasks = append(in.Tasks, loose)
+	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+		t.Fatal(err)
+	}
+	const blockHeading = `ГМЗ ПАО "ППГХО". Зд. 622. Цех № 2. Блок № 7.`
+	for _, tc := range []struct {
+		kind string
+		id   uint
+		want string
+	}{
+		{"position", f.position.ID, blockHeading + " Объект. Поз. № 1013."}, {"block", f.position.BlockID, blockHeading}, {"shop", f.shop.ID, "Зд. 622. Цех № 2."},
+	} {
+		doc := models.WorkStatementDocument{AgreementID: f.a.ID, BookID: f.book.ID, SourceID: tc.id, Kind: tc.kind}
+		if err := SaveStatementDocument(f.db, &doc, false); err != nil {
+			t.Fatal(err)
+		}
+		var rows [][]string
+		if err := json.Unmarshal([]byte(doc.Sheet), &rows); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := StatementDownloadBytes(doc.Workbook)
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, err := excelize.OpenReader(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := book.GetCellValue(book.GetSheetName(0), "A10")
+		book.Close()
+		if err != nil || got != tc.want || rows[9][0] != got {
+			t.Fatalf("%s: Excel=%q, снимок=%q, ошибка=%v", tc.kind, got, rows[9][0], err)
+		}
+		if tc.kind == "shop" {
+			rows[9][0] = `ГМЗ ПАО "ППГХО". ` + got
+			data, err := json.Marshal(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc.Sheet = string(data)
+			if err := f.db.Model(&doc).Update("sheet", doc.Sheet).Error; err != nil {
+				t.Fatal(err)
+			}
+			if status, err := StatementSourceStatus(f.db, &doc); err != nil || status != "changed" {
+				t.Fatal(status, err)
+			}
+			if err := SaveStatementDocument(f.db, &doc, true); err != nil {
+				t.Fatal(err)
+			}
+			if status, err := StatementSourceStatus(f.db, &doc); err != nil || status != "current" {
+				t.Fatal(status, err)
+			}
+		}
 	}
 }
 

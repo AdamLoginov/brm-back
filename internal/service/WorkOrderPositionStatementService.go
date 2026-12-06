@@ -408,21 +408,31 @@ func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, 
 	return lines
 }
 func statementHeading(position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop) string {
-	// Убираем повторяющиеся префиксы из названий справочников: «Цех 1» -> «Цех № 1».
+	// новый код chat: собираем A10 только из реквизитов выбранной группы.
+	clean := func(value string) string {
+		return strings.TrimRight(strings.Join(strings.Fields(value), " "), ". ")
+	}
 	label := func(name, prefix string) string {
-		pattern := regexp.MustCompile(`(?i)^` + prefix + `\s*(?:№\s*)?`)
-		value := strings.TrimSpace(pattern.ReplaceAllString(strings.TrimSpace(name), ""))
+		name = clean(name)
+		pattern := regexp.MustCompile(`(?i)^(?:` + prefix + `\s*|№\s*)+`)
+		value := pattern.ReplaceAllString(name, "")
 		if value == "" {
-			return strings.TrimSpace(name)
-		} // новый код chat: название без номера тоже допустимо
+			return prefix
+		}
 		return prefix + " № " + value
 	}
-	heading := fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s. %s. Поз. № %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"), position.Name, position.Number)
-	if position.ID == 0 {
-		heading = fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s. %s.", label(shop.Name, "Цех"), label(block.Name, "Блок"))
-	} // новый код chat
-	if block.ID == 0 {
-		heading = fmt.Sprintf("ГМЗ ПАО \"ППГХО\". Зд. 622. %s.", label(shop.Name, "Цех"))
+	parts := []string{"Зд. 622", label(shop.Name, "Цех")}
+	if block.ID != 0 {
+		parts = append([]string{`ГМЗ ПАО "ППГХО"`}, parts...)
+		parts = append(parts, label(block.Name, "Блок"))
+		if position.ID != 0 {
+			if name := clean(position.Name); name != "" {
+				parts = append(parts, name)
+			}
+			if number := strings.TrimLeft(clean(position.Number), "№ "); number != "" {
+				parts = append(parts, "Поз. № "+number)
+			}
+		}
 	}
-	return heading
+	return strings.Join(parts, ". ") + "."
 }
