@@ -131,7 +131,17 @@ func CompletedActExcel(act models.CompletedWorkAct) ([]byte, error) {
 	var hours, amounts []string
 	for i, sec := range s.Sections {
 		row := 39 + 2*i
-		put(fmt.Sprintf("A%d", row-1), fmt.Sprintf("Раздел %d. %s", i+1, sec.Name))
+		// новый код chat: у группы без позиции печатаем только название блока или цеха.
+		name := sec.Name
+		if !strings.HasPrefix(name, "Поз. ") {
+			for _, suffix := range []string{" · Без позиции", " · Без блока и позиции"} {
+				if strings.HasSuffix(name, suffix) {
+					name = strings.TrimSuffix(name, suffix)
+					break
+				}
+			}
+		}
+		put(fmt.Sprintf("A%d", row-1), fmt.Sprintf("Раздел %d. %s", i+1, name))
 		put(fmt.Sprintf("A%d", row), i+1)
 		text := strings.Join(sec.Works, "; ")
 		put(fmt.Sprintf("D%d", row), text)
