@@ -30,7 +30,7 @@ func TestWorkOrderRoutes(t *testing.T) {
 	database.DB = db
 	config.JWTKey = []byte("work-order-test-key")
 	t.Cleanup(func() { database.DB = old; config.JWTKey = key; sql, _ := db.DB(); sql.Close() })
-	if err := db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}, &models.Agreement{}, &models.EmployeeCard{}, &models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, &models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, &models.WarehouseMaterial{}, &models.WarehouseReceipt{}, &models.WorkOrderMaterial{}); err != nil { // новый код chat: журнал изменений
+	if err := db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}, &models.Agreement{}, &models.EmployeeCard{}, &models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, &models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderGuest{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, &models.WarehouseMaterial{}, &models.WarehouseReceipt{}, &models.WorkOrderMaterial{}); err != nil { // новый код chat: журнал изменений
 		t.Fatal(err)
 	}
 	a := models.Agreement{Name: "A"}

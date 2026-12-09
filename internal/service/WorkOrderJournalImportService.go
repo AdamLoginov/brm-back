@@ -109,11 +109,17 @@ func parseWorkOrderJournal(tx *gorm.DB, data []byte, s workExcelState) (workExce
 	for _, v := range units {
 		unitNames[v.ID] = v.Name
 	}
-	matchPerson := func(value string) (uint, error) {
-		matches := map[uint]bool{}
+	matchPerson := func(value string) (string, error) {
+		matches := map[string]bool{}
 		input := journalPerson(value)
 		for id, label := range s.Refs["employees"] {
 			name := journalLabel(label)
+			if strings.HasPrefix(id, "external:") {
+				if journalText(value) == journalText(name) {
+					matches[id] = true
+				}
+				continue
+			}
 			words := strings.Fields(journalText(journalNotes.ReplaceAllString(name, "")))
 			short := ""
 			if len(words) > 0 {
@@ -126,30 +132,33 @@ func parseWorkOrderJournal(tx *gorm.DB, data []byte, s workExcelState) (workExce
 				}
 			}
 			if input == journalPerson(name) || input == journalPerson(short) {
-				matches[workUint(id)] = true
+				matches[id] = true
 			}
 		}
+		if len(matches) == 0 && fullGuestName(value) {
+			return workPersonKey(0, value), nil
+		}
 		if len(matches) != 1 {
-			return 0, fmt.Errorf("сотрудник «%s»: найдено совпадений %d; укажите полные ФИО как в карточке сотрудника", value, len(matches)) // новый код chat: закрепление для импорта не требуется
+			return "", fmt.Errorf("сотрудник «%s»: найдено совпадений %d; укажите полные ФИО как в карточке сотрудника", value, len(matches)) // новый код chat: закрепление для импорта не требуется
 		}
 		for id := range matches {
 			return id, nil
 		}
-		return 0, nil
+		return "", nil
 	}
 	dates := map[uint]string{}
 	for _, d := range s.Book.Days {
 		dates[d.ID] = d.Date
 	}
 	shiftKeys := map[string]string{}
-	oldEmployees := map[string]map[uint]string{}
+	oldEmployees := map[string]map[string]string{}
 	oldTasks := map[string][]WorkTaskDetail{}
 	for _, shift := range s.Book.Shifts {
 		key := workKey(shift.ID)
 		shiftKeys[fmt.Sprintf("%s/%d/%d", dates[shift.DayID], shift.WorkshopID, shift.Number)] = key
-		oldEmployees[key] = map[uint]string{}
+		oldEmployees[key] = map[string]string{}
 		for _, e := range shift.Employees {
-			oldEmployees[key][e.EmployeeCardID] = workKey(e.ID)
+			oldEmployees[key][workPersonKey(e.EmployeeCardID, e.EmployeeName)] = workKey(e.ID)
 		}
 		oldTasks[key] = shift.Tasks
 	}
@@ -275,7 +284,10 @@ func parseWorkOrderJournal(tx *gorm.DB, data []byte, s workExcelState) (workExce
 					fail(rowNumber, "заполните корректные часы сотрудника «"+v[1]+"»")
 				} else {
 					h := workDecimal(hours, 2)
-					ek := key + "/" + workKey(id)
+					ek := key + "/" + id
+					if strings.HasPrefix(id, "external:") && s.Refs["employees"][id] == "" {
+						s.Refs["employees"][id] = strings.Join(strings.Fields(v[1]), " ")
+					}
 					if previous, ok := seenEmployees[ek]; ok {
 						if previous != h {
 							fail(rowNumber, "сотрудник повторён с разными часами")
@@ -286,7 +298,7 @@ func parseWorkOrderJournal(tx *gorm.DB, data []byte, s workExcelState) (workExce
 						if rowKey == "" {
 							rowKey = fmt.Sprintf("new:journal-employee-%d", rowNumber)
 						}
-						result[1] = append(result[1], []string{rowKey, key, workKey(id), h})
+						result[1] = append(result[1], []string{rowKey, key, id, h})
 					}
 				}
 			}

@@ -103,14 +103,15 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 		shops := []models.AgreementWorkshop{}
 		blocks := []models.AgreementWorkBlock{}
 		positions := []models.AgreementWorkPosition{}
+		guests := []models.WorkOrderGuest{}
 		employees := []models.EmployeeCard{}
-		for _, q := range []*gorm.DB{database.ForRequest(r).Order("name").Find(&units), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&shops), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&blocks), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("number").Find(&positions), database.ForRequest(r).Select("id", "name", "surname", "middle_name").Where("agreement_id = ?", agreementID).Find(&employees)} {
+		for _, q := range []*gorm.DB{database.ForRequest(r).Where("agreement_id=?", agreementID).Order("name").Find(&guests), database.ForRequest(r).Order("name").Find(&units), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&shops), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("name").Find(&blocks), database.ForRequest(r).Where("agreement_id = ?", agreementID).Order("number").Find(&positions), database.ForRequest(r).Select("id", "name", "surname", "middle_name").Where("agreement_id = ?", agreementID).Find(&employees)} {
 			if q.Error != nil {
 				workError(w, q.Error)
 				return
 			}
 		}
-		workJSON(w, map[string]interface{}{"units": units, "workshops": shops, "blocks": blocks, "positions": positions, "employees": employees})
+		workJSON(w, map[string]interface{}{"units": units, "workshops": shops, "blocks": blocks, "positions": positions, "employees": employees, "external_employees": guests})
 		return
 	}
 	kind := r.PathValue("kind")

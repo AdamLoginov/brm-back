@@ -68,10 +68,18 @@ type WorkOrderShift struct {
 	Number      int   `gorm:"uniqueIndex:work_day_shift" json:"number"`
 	Version     int64 `json:"version"`
 }
+
+// Внешние участники принадлежат договору и не имеют кадровой карточки.
+type WorkOrderGuest struct {
+	ID          uint   `gorm:"primaryKey"`
+	AgreementID uint   `gorm:"uniqueIndex:work_guest_name"`
+	NameKey     string `gorm:"uniqueIndex:work_guest_name"`
+	Name        string `json:"name"`
+}
 type WorkOrderEmployee struct {
 	ID              uint   `gorm:"primaryKey" json:"ID"`
 	ShiftID         uint   `gorm:"uniqueIndex:work_shift_employee" json:"shift_id"`
-	EmployeeCardID  uint   `gorm:"uniqueIndex:work_shift_employee;index" json:"employee_card_id"`
+	EmployeeCardID  uint   `gorm:"uniqueIndex:work_shift_employee;index;default:null" json:"employee_card_id"`
 	EmployeeName    string `json:"employee_name"`
 	HoursHundredths int64  `json:"hours_hundredths"`
 }

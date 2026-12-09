@@ -54,21 +54,22 @@ func BuildWorkOrderTimesheetExcel(db *gorm.DB, agreementID, bookID uint) (*excel
 
 func makeTimesheetWorkbook(book WorkBookDetail, workshops map[uint]string) (*excelize.File, error) {
 	type employeeRow struct {
-		id      uint
+		id      string
 		name    string
 		byShift map[timesheetShiftKey]map[uint]int64
 		total   int64
 	}
-	employees := map[uint]*employeeRow{}
+	employees := map[string]*employeeRow{}
 	var rows []*employeeRow
 	daily := map[uint]int64{}
 	var total int64
 	for _, shift := range book.Shifts {
 		key := timesheetShiftKey{shift.WorkshopID, shift.Number}
 		for _, entry := range shift.Employees {
-			r := employees[entry.EmployeeCardID]
+			id := workPersonKey(entry.EmployeeCardID, entry.EmployeeName)
+			r := employees[id]
 			if r == nil {
-				r = &employeeRow{id: entry.EmployeeCardID, name: entry.EmployeeName, byShift: map[timesheetShiftKey]map[uint]int64{}}
+				r = &employeeRow{id: id, name: entry.EmployeeName, byShift: map[timesheetShiftKey]map[uint]int64{}}
 				employees[r.id] = r
 				rows = append(rows, r)
 			}

@@ -32,12 +32,13 @@ type WorkImportStock struct {
 	After  string `json:"after"`
 }
 type WorkImportReport struct {
-	Changes  []WorkImportChange `json:"changes"`
-	Warnings []string           `json:"warnings"`
-	Errors   []string           `json:"errors"`
-	Stock    []WorkImportStock  `json:"stock"`
-	Token    string             `json:"token"`
-	Applied  bool               `json:"applied"`
+	NewGuests []string           `json:"new_guests,omitempty"`
+	Changes   []WorkImportChange `json:"changes"`
+	Warnings  []string           `json:"warnings"`
+	Errors    []string           `json:"errors"`
+	Stock     []WorkImportStock  `json:"stock"`
+	Token     string             `json:"token"`
+	Applied   bool               `json:"applied"`
 }
 
 var workImportSigningKey = func() []byte {
@@ -298,7 +299,13 @@ func applyWorkExcel(tx *gorm.DB, s workExcelState, final workExcelTables, report
 		rows := workShiftRows(final, key)
 		input := WorkShiftInput{DayID: days[r[1]], WorkshopID: workUint(r[2]), Number: int(workUint(r[3])), Version: shiftDetails[key].Version}
 		for _, e := range rows[1] {
-			input.Employees = append(input.Employees, WorkEmployeeInput{EmployeeCardID: workUint(e[2]), Hours: e[3]})
+			employee := WorkEmployeeInput{Hours: e[3]}
+			if strings.HasPrefix(e[2], "external:") {
+				employee.ExternalName = s.Refs["employees"][e[2]]
+			} else {
+				employee.EmployeeCardID = workUint(e[2])
+			}
+			input.Employees = append(input.Employees, employee)
 		}
 		for _, t := range rows[2] {
 			// новый код chat: единая проверка необязательных блока и позиции в SaveWorkShift.
@@ -347,12 +354,22 @@ func ImportWorkOrderExcel(db *gorm.DB, agreementID, bookID uint, data []byte, to
 			return err
 		}
 		// --------- новый код chat: журнал заменяет только представленные смены, без поступлений склада
+		known := map[string]bool{}
+		for id := range s.Refs["employees"] {
+			known[id] = true
+		}
 		incoming, selected, problems := parseWorkOrderJournal(tx, data, s)
 		// --------- конец нового кода chat
 		if len(problems) > 0 {
 			report.Errors = problems
 			return workImportPreviewRollback
 		}
+		for id, name := range s.Refs["employees"] {
+			if !known[id] && strings.HasPrefix(id, "external:") {
+				report.NewGuests = append(report.NewGuests, name)
+			}
+		}
+		sort.Strings(report.NewGuests)
 		final, problems := mergeWorkExcel(s, incoming, selected)
 		if len(problems) > 0 {
 			report.Errors = problems

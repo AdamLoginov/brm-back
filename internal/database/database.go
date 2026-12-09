@@ -49,7 +49,7 @@ func InitDB() {
 		&models.CompletedWorkAct{}, &models.ActSignerSettings{}, // новый код chat
 		&models.WorkStatementDocument{},                                                                                       // новый код chat: снимки ведомостей
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
-		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
+		&models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderGuest{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
 		&models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
 		&models.StoredFile{},                           // новый код chat: реестр файлов
 		&models.Notification{},                         // новый код chat: уведомления задач

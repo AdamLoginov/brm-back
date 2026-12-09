@@ -8,6 +8,7 @@ import (
 	"project/internal/models"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Первая запись в транзакции берёт блокировку SQLite до проверки остатков.
@@ -25,7 +26,33 @@ func WorkTransaction(db *gorm.DB, agreementID uint, fn func(*gorm.DB) error) err
 	})
 }
 
+// Ключ внешнего участника используется только внутри книги и её импорта.
+func workPersonKey(card uint, name string) string {
+	if card != 0 {
+		return workKey(card)
+	}
+	return "external:" + journalText(name)
+}
+func fullGuestName(value string) bool {
+	parts := strings.Fields(value)
+	if len(parts) < 2 || len([]rune(value)) > 180 {
+		return false
+	}
+	for _, part := range parts {
+		if len([]rune(part)) < 2 {
+			return false
+		}
+		for _, r := range part {
+			if !unicode.IsLetter(r) && r != '-' && r != '’' && r != 39 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 type WorkEmployeeInput struct {
+	ExternalName   string `json:"external_name"`
 	EmployeeCardID uint   `json:"employee_card_id"`
 	Hours          string `json:"hours"`
 }
@@ -155,7 +182,7 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 		if err := tx.Where("id = ? AND agreement_id = ?", input.WorkshopID, agreementID).First(&shop).Error; err != nil {
 			return err
 		}
-		previous := map[uint]models.WorkOrderEmployee{}
+		previous := map[string]models.WorkOrderEmployee{}
 		if shiftID != 0 {
 			if err := tx.Where("id = ? AND agreement_id = ?", shiftID, agreementID).First(&shift).Error; err != nil {
 				return err
@@ -171,19 +198,21 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 				return err
 			}
 			for _, row := range old {
-				previous[row.EmployeeCardID] = row
+				previous[workPersonKey(row.EmployeeCardID, row.EmployeeName)] = row
 			}
 		} else {
 			shift = models.WorkOrderShift{AgreementID: agreementID, DayID: input.DayID, WorkshopID: input.WorkshopID, Number: input.Number}
 		}
 		employees := []models.WorkOrderEmployee{}
-		used := map[uint]bool{}
+		used := map[string]bool{}
 		var employeeHours int64
 		for _, e := range input.Employees {
-			if e.EmployeeCardID == 0 || used[e.EmployeeCardID] {
+			guestName := strings.Join(strings.Fields(e.ExternalName), " ")
+			key := workPersonKey(e.EmployeeCardID, guestName)
+			if used[key] || (e.EmployeeCardID == 0 && !fullGuestName(guestName)) || (e.EmployeeCardID != 0 && guestName != "") {
 				return errors.New("Сотрудник указан повторно или не выбран")
 			}
-			used[e.EmployeeCardID] = true
+			used[key] = true
 			hours, err := ParseWorkQuantity(e.Hours, 2, false)
 			if err != nil {
 				return err
@@ -192,7 +221,13 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 				return errors.New("Не более 24 часов сотруднику за день")
 			}
 			name := ""
-			if old, ok := previous[e.EmployeeCardID]; ok {
+			if e.EmployeeCardID == 0 {
+				guest := models.WorkOrderGuest{Name: guestName, AgreementID: agreementID, NameKey: journalText(guestName)}
+				if err := tx.Where("agreement_id=? AND name_key=?", agreementID, guest.NameKey).FirstOrCreate(&guest).Error; err != nil {
+					return err
+				}
+				name = guest.Name
+			} else if old, ok := previous[key]; ok {
 				name = old.EmployeeName
 			} else {
 				var employee models.EmployeeCard
@@ -214,7 +249,13 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 				name = strings.Join(parts, " ")
 			}
 			var other int64
-			if err := tx.Model(&models.WorkOrderEmployee{}).Select("COALESCE(SUM(hours_hundredths),0)").Joins("JOIN work_order_shifts s ON s.id = work_order_employees.shift_id JOIN work_order_days d ON d.id = s.day_id").Where("employee_card_id = ? AND d.date = ? AND s.id <> ?", e.EmployeeCardID, day.Date, shiftID).Scan(&other).Error; err != nil {
+			hoursQuery := tx.Model(&models.WorkOrderEmployee{}).Select("COALESCE(SUM(hours_hundredths),0)").Joins("JOIN work_order_shifts s ON s.id = work_order_employees.shift_id JOIN work_order_days d ON d.id = s.day_id").Where("d.date = ? AND s.id <> ?", day.Date, shiftID)
+			if e.EmployeeCardID == 0 {
+				hoursQuery = hoursQuery.Where("employee_card_id IS NULL AND s.agreement_id=? AND employee_name=?", agreementID, name)
+			} else {
+				hoursQuery = hoursQuery.Where("employee_card_id=?", e.EmployeeCardID)
+			}
+			if err := hoursQuery.Scan(&other).Error; err != nil {
 				return err
 			}
 			if hours+other > 2400 {
@@ -241,7 +282,7 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 			employees[i].ShiftID = shift.ID
 		}
 		if len(employees) > 0 {
-			if err := tx.Create(&employees).Error; err != nil {
+			if err := tx.CreateInBatches(&employees, 1).Error; err != nil {
 				return err
 			}
 		}

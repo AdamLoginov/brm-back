@@ -69,12 +69,14 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 	var shops []models.AgreementWorkshop
 	var positions []models.AgreementWorkPosition
 	var units []models.MeasurementUnit
+	var guests []models.WorkOrderGuest
 	var employees []models.EmployeeCard
 	for _, q := range []*gorm.DB{
 		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&shops),
 		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&s.Blocks),
 		tx.Where("agreement_id = ?", agreementID).Order("id").Find(&positions),
 		tx.Order("id").Find(&units),
+		tx.Where("agreement_id=?", agreementID).Order("id").Find(&guests),
 		tx.Select("id", "name", "surname", "middle_name").Order("id").Find(&employees), // новый код chat: весь список работающих и уволенных, без удалённых карточек
 	} {
 		if q.Error != nil {
@@ -104,6 +106,9 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 	for _, r := range units {
 		add("units", r.ID, r.Name)
 	}
+	for _, g := range guests {
+		s.Refs["employees"][workPersonKey(0, g.Name)] = g.Name
+	}
 	for _, r := range employees {
 		name := r.Name
 		if r.Surname != nil {
@@ -125,7 +130,7 @@ func loadWorkExcelState(tx *gorm.DB, agreementID, bookID uint) (workExcelState, 
 		s.Tables[0] = append(s.Tables[0], []string{workKey(shift.ID), dates[shift.DayID], workKey(shift.WorkshopID), strconv.Itoa(shift.Number)})
 		for _, e := range shift.Employees {
 			// новый код chat: историческая запись не возвращает удалённую карточку в список импорта
-			s.Tables[1] = append(s.Tables[1], []string{workKey(e.ID), workKey(shift.ID), workKey(e.EmployeeCardID), workDecimal(e.HoursHundredths, 2)})
+			s.Tables[1] = append(s.Tables[1], []string{workKey(e.ID), workKey(shift.ID), workPersonKey(e.EmployeeCardID, e.EmployeeName), workDecimal(e.HoursHundredths, 2)})
 		}
 		for _, t := range shift.Tasks {
 			// новый код chat: отсутствующие объём и единица остаются пустыми и в Excel.

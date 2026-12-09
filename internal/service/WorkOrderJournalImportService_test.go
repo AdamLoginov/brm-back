@@ -237,3 +237,49 @@ func TestWorkJournalManyRowsKeepOrder(t *testing.T) {
 }
 
 // --------- конец нового кода chat
+
+func TestWorkJournalExternalParticipants(t *testing.T) {
+	f := newWorkFixture(t)
+	file := journalFixtureFile(t, f)
+	for i, name := range []string{"Петров Пётр", "Соколов Сергей"} {
+		journalSetRow(t, file, 4+i, []string{"2028-02-01", name, "8", "1", "1"})
+	}
+	data := excelBytes(t, file)
+	report := previewExcel(t, f, data)
+	if len(report.NewGuests) != 2 || len(report.Errors) > 0 {
+		t.Fatal(report)
+	}
+	var guests int64
+	f.db.Model(&models.WorkOrderGuest{}).Count(&guests)
+	if guests != 0 {
+		t.Fatal("preview created participants")
+	}
+	applied, err := ImportWorkOrderExcel(f.db, f.a.ID, f.book.ID, data, report.Token, true)
+	if err != nil || !applied.Applied {
+		t.Fatal(applied, err)
+	}
+	var cards int64
+	f.db.Model(&models.EmployeeCard{}).Count(&cards)
+	if cards != 1 {
+		t.Fatal(cards)
+	}
+	again := previewExcel(t, f, data)
+	if len(again.NewGuests)+len(again.Changes)+len(again.Errors) != 0 {
+		t.Fatal(again)
+	}
+	book, err := LoadWorkBook(f.db, f.a.ID, f.book.ID)
+	if err != nil || len(book.Shifts[0].Employees) != 3 {
+		t.Fatal(book, err)
+	}
+	sheet, err := BuildWorkOrderTimesheetExcel(f.db, f.a.ID, f.book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sheet.Close()
+	for _, surname := range []string{"Петров П.", "Соколов С."} {
+		cells, err := sheet.SearchSheet("Табель", surname)
+		if err != nil || len(cells) != 1 {
+			t.Fatal(surname, cells, err)
+		}
+	}
+}
