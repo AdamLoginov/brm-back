@@ -66,6 +66,7 @@ func buildActivityTables() []ActivityTable {
 		table("act_signer_settings", "Подписанты актов выполненных работ", agreement, formatted("signatures", "Подписанты", "signatureList")),
 		table("transfer_signer_settings", "Подписанты актов приёма-передачи", agreement, field("contractor_signer", "Исполнитель"), field("customer_signer", "Заказчик")),
 		table("agreements", "Договор",
+ flag("is_office", "Офис"), // новый код chat: BRM-2
 			name, field("short_name", "Краткое наименование"), field("number", "Номер договора"),
 			field("customer", "Заказчик"), field("address", "Адрес"), field("price", "Стоимость, ₽"),
 			field("date_end", "Дата окончания"), status),
@@ -193,3 +194,4 @@ func buildActivityTables() []ActivityTable {
 }
 
 // --------- конец нового кода chat
+

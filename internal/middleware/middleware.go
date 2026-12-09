@@ -41,12 +41,12 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 				r = r.WithContext(context.WithValue(r.Context(), authUserKey{}, uint(id)))
 				// --------- новый код chat: журнал использует автора проверенного токена.
 				login, _ := claims["login"].(string)
-				serveWithActivityLog(w, r, next, uint(id), login)
+				serveWithAgreementAccess(w, r, func(w http.ResponseWriter, r *http.Request) { serveWithActivityLog(w, r, next, uint(id), login) }, uint(id)) // новый код chat
 				return
 				// --------- конец нового кода chat
 			}
 		}
-		next(w, r)
+		http.Error(w, "invalid user", http.StatusUnauthorized) // новый код chat: JWT обязан содержать пользователя
 	}
 }
 
@@ -67,3 +67,4 @@ func CorsMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+

@@ -11,3 +11,7 @@ uploads/
 # Windows
 *.exe
 *.exe~
+
+# новый код chat: локальные проверки BRM-1
+.brm-go-cache/
+brm1-*.log

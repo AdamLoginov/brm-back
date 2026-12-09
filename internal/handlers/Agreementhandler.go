@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"gorm.io/gorm/clause" // новый код chat
 	"log"
 	"net/http"
 	"project/internal/database"
@@ -57,7 +58,12 @@ func CreateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	if !validContractDate(w, agreement.ContractDate) {
 		return
 	} // новый код chat
-	if err := database.ForRequest(r).Create(&agreement).Error; err != nil {
+	// новый код chat: договор создаётся без присланных вложенных записей.
+	agreement.ID = 0
+	if err := database.ForRequest(r).Omit(clause.Associations).Create(&agreement).Error; err != nil {
+		if officeConflict(w, err) {
+			return
+		} // новый код chat: BRM-2
 		msg := "[Error] Ошибка при создании договора"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -81,7 +87,10 @@ func UpdateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	if !validContractDate(w, agreement.ContractDate) {
 		return
 	} // новый код chat
-	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select("Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "ContractDate", "Status").Updates(agreement).Error; err != nil {
+	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select("Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "ContractDate", "Status", "IsOffice").Updates(agreement).Error; err != nil {
+		if officeConflict(w, err) {
+			return
+		} // новый код chat: BRM-2
 		msg := "[Error] Ошибка при обновлении данных договора"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)

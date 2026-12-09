@@ -30,6 +30,7 @@ func TestActivityLogRoutes(t *testing.T) {
 	if err := db.AutoMigrate(&models.ActivityLog{}, &models.ActivityChange{}, &models.ExpenseCategory{}, &models.Expenses{}, &models.User{}); err != nil {
 		t.Fatal(err)
 	}
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	request := func(method, path, body, login string, want int) *httptest.ResponseRecorder {
 		t.Helper()

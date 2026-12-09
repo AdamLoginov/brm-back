@@ -2,10 +2,49 @@
 package service
 
 import (
+	"context"
+	"project/internal/access"
 	"project/internal/models"
 	"testing"
 	"time"
 )
+
+// новый код chat: закрытые договоры и разделы не попадают в общие суммы.
+func TestDashboardAccessSections(t *testing.T) {
+	db, a, _, employee := approvalFixture(t)
+	if err := db.AutoMigrate(&models.DailyAllowancePayment{}, &models.DailyAllowanceAccrual{}, &models.Task{}); err != nil {
+		t.Fatal(err)
+	}
+	b := models.Agreement{Name: "Закрытый"}
+	db.Create(&b)
+	db.Create(&models.Expenses{AgreementId: a.ID, EmployeeCardId: employee.ID, Price: 123, Account: "company", ExpenseDate: "2026-01-15"})
+	db.Create(&models.Expenses{AgreementId: b.ID, Price: 999, Account: "company", ExpenseDate: "2026-01-15"})
+	s := access.Snapshot{a.ID: {"": true, "expenses": true}}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	read := func() Dashboard {
+		t.Helper()
+		result, err := ReadDashboard(db.WithContext(access.With(context.Background(), s)), start, start.AddDate(0, 1, 0), 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	result := read()
+	if len(result.Agreements) != 1 || len(result.Rows) != 1 || result.Rows[0].Expense != 12300 || result.Rows[0].Payable != 0 || result.People != 0 {
+		t.Fatalf("restricted totals: %+v", result)
+	}
+	s[a.ID]["timesheet"] = true
+	result = read()
+	if result.Rows[0].Hours != 12 || result.Rows[0].MonthID == 0 || result.Rows[0].Payable != 0 {
+		t.Fatalf("allowed timesheet: %+v", result)
+	}
+	delete(s[a.ID], "timesheet")
+	s[a.ID]["accruals"] = true
+	result = read()
+	if result.Rows[0].Payable != 500000 || result.Rows[0].Hours != 0 {
+		t.Fatalf("allowed accruals: %+v", result)
+	}
+}
 
 func TestDashboardReadsCurrentSalaryWithoutWriting(t *testing.T) {
 	db, a, _, employee := approvalFixture(t)

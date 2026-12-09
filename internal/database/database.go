@@ -2,6 +2,7 @@ package database
 
 import (
 	"project/internal/models"
+ "project/internal/access" // новый код chat: BRM-1
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -90,7 +91,11 @@ func InitDB() {
 		&models.Payment{},
 		&models.Task{}, &models.TaskAttachment{}, // новый код chat
 	)
-	// --------- новый код chat: перенос назначений после обновления схемы
+	// новый код chat: BRM-2, единственный офис, без назначения по названию.
+ if err := MigrateAgreementOffice(DB); err != nil { panic(err) }
+ // новый код chat: однократное открытие существующих договоров.
+ if err := access.Migrate(DB); err != nil { panic(err) }
+ // --------- новый код chat: перенос назначений после обновления схемы
 	// новый код chat: старый отпуск заменён отсутствием на объекте; суммы не меняются
 	if err := DB.Unscoped().Model(&models.TimeSheet{}).Where("status = ?", "О").UpdateColumn("status", "Н").Error; err != nil {
 		panic(err)
@@ -134,3 +139,5 @@ func migrateTaskAssignees(db *gorm.DB) error {
 }
 
 // --------- конец нового кода chat
+
+

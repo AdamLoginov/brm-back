@@ -34,10 +34,11 @@ func TestToolListRoutes(t *testing.T) {
 	if err := db.Delete(&tools[2]).Error; err != nil {
 		t.Fatal(err)
 	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": 1, "exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	call := func(path string, auth bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", path, nil)

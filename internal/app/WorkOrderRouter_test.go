@@ -35,7 +35,8 @@ func TestWorkOrderRoutes(t *testing.T) {
 	}
 	a := models.Agreement{Name: "A"}
 	db.Create(&a)
-	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
+	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": 1, "exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	base := fmt.Sprintf("/api/agreements/%d", a.ID)
 	call := func(method, path, body string, auth bool) int {

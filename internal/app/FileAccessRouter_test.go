@@ -50,6 +50,7 @@ func TestFileAccessRoutes(t *testing.T) {
 	if err = db.Create(&attachment).Error; err != nil {
 		t.Fatal(err)
 	}
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	call := func(method, url, body string, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "https://example.test"+url, strings.NewReader(body))

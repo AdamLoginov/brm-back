@@ -18,7 +18,7 @@ func EmployeeStatisticsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Укажите сотрудника и корректный год", 400)
 		return
 	}
-	result, err := service.GetEmployeeStatistics(database.DB, uint(id), year)
+	result, err := service.GetEmployeeStatistics(database.DB.WithContext(r.Context()), uint(id), year)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			http.Error(w, "Сотрудник не найден", 404)

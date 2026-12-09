@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"project/internal/access" // новый код chat
 	"project/internal/database"
 	"project/internal/models"
 
@@ -125,6 +126,9 @@ func ReadActivityEntries(db *gorm.DB, before uint, limit, offset int, countAll b
 			return nil, false, 0, err
 		}
 		for _, log := range logs {
+			if !access.CanReadJournal(db, log.AccessScope) {
+				continue
+			} // новый код chat
 			state := states[log.ID]
 			heading := database.PublicActivityHeading(log.Object)
 			if state.first != nil {
@@ -170,6 +174,16 @@ func ReadActivityEntries(db *gorm.DB, before uint, limit, offset int, countAll b
 }
 
 func ReadActivityChanges(db *gorm.DB, eventID, after uint, limit int) ([]models.ActivityChange, bool, error) {
+	// новый код chat: прямой запрос подробностей подчиняется тем же правам.
+	if _, restricted := access.From(db.Statement.Context); restricted {
+		var event models.ActivityLog
+		if err := db.Session(&gorm.Session{NewDB: true}).First(&event, eventID).Error; err != nil {
+			return nil, false, err
+		}
+		if !access.CanReadJournal(db, event.AccessScope) {
+			return []models.ActivityChange{}, false, nil
+		}
+	}
 	items := make([]models.ActivityChange, 0, limit)
 	batch := max(64, limit+1)
 	for {

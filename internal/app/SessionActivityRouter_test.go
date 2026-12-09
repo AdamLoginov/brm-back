@@ -52,6 +52,7 @@ func TestSessionActivityRefresh(t *testing.T) {
 		}
 	}
 	checkLifetime(token)
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	call := func(token, origin string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("POST", "/api/session/refresh", nil)

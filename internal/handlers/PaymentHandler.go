@@ -8,12 +8,13 @@ import (
 	"project/internal/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause" // новый код chat
 )
 
 func GetAllPaymentHandler(w http.ResponseWriter, r *http.Request) {
 	var payments []models.Payment
 
-	if err := database.DB.Preload("EmployeeCard").Find(&payments).Error; err != nil {
+	if err := database.DB.Where("agreement_id = ?", r.PathValue("id")).Preload("EmployeeCard").Find(&payments).Error; err != nil {
 		msg := "[Error PH-3]:"
 		log.Println(msg, err)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -35,7 +36,9 @@ func CreatePaymentHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&payment).Error; err != nil {
+		// новый код chat: не изменяем сотрудника через вложенную модель выплаты.
+		payment.ID = 0
+		if err := tx.Omit(clause.Associations).Create(&payment).Error; err != nil {
 			log.Println("[Error PH-2]:")
 			return err
 		}

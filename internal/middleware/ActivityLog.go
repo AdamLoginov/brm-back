@@ -4,6 +4,7 @@ package middleware
 import (
 	"log"
 	"net/http"
+	"project/internal/access" // новый код chat
 	"project/internal/database"
 	"project/internal/models"
 	"strconv"
@@ -52,7 +53,7 @@ func serveWithActivityLog(w http.ResponseWriter, r *http.Request, next http.Hand
 	}
 	// --------- новый код chat: фиксируем значения на соединении конкретного запроса.
 	started := false
-	record := models.ActivityLog{UserID: userID, UserLogin: login, Action: action, Object: object}
+	record := models.ActivityLog{UserID: userID, UserLogin: login, Action: action, Object: object, AccessScope: access.Journal(r.Context())} // новый код chat
 	err := database.WithActivityJournal(database.DB, record, func(scoped *gorm.DB) bool {
 		started = true
 		next(result, database.WithRequestDB(r, scoped))

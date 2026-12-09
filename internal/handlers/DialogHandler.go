@@ -37,7 +37,10 @@ func CreateDialogHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := database.ForRequest(r).Create(&dialog).Error; err != nil {
+	// новый код chat: письма создаются своим защищённым API.
+	dialog.ID = 0
+	dialog.Emails = nil
+	if err := database.ForRequest(r).Omit("Emails").Create(&dialog).Error; err != nil {
 		http.Error(w, "Ошибка при сохранении данных", http.StatusBadRequest)
 		return
 	}

@@ -36,6 +36,7 @@ func TestUserLastActivity(t *testing.T) {
 	if err = db.Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
+	prepareHandlerAccessTest(t) // новый код chat
 	load := func() models.User {
 		t.Helper()
 		var row models.User

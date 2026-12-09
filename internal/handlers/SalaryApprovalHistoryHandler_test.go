@@ -44,6 +44,7 @@ func TestSalaryApprovalHistoryAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepareHandlerAccessTest(t) // новый код chat
 	call := func(handler http.HandlerFunc, method, body, auth string, agreement uint) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/", strings.NewReader(body))
 		req.SetPathValue("id", fmt.Sprint(agreement))

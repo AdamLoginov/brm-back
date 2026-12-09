@@ -113,7 +113,18 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	if err := tx.Create(&order).Error; err != nil {
+	// новый код chat: создание заказа не обновляет присланные связанные карточки.
+	order.ID = 0
+	order.Agreement = models.Agreement{}
+	order.ManagerCard = models.ManagerCard{}
+	order.Dialog = models.Dialog{}
+	for i := range order.Materials {
+		order.Materials[i].ID = 0
+		order.Materials[i].OrderID = 0
+		order.Materials[i].Order = models.Order{}
+		order.Materials[i].Materials = models.Materials{}
+	}
+	if err := tx.Omit("Agreement", "ManagerCard", "Dialog", "Materials.Materials", "Materials.Order").Create(&order).Error; err != nil {
 		http.Error(w, "Не получилось сохранить данные в базу данных", http.StatusBadRequest)
 		return
 	}

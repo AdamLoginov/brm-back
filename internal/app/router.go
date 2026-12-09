@@ -9,6 +9,11 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+ mux.HandleFunc("GET /api/agreement-office-availability", middleware.AuthMiddleware(handlers.AgreementOfficeAvailability)) // новый код chat: BRM-2
+ // новый код chat: персональные права без ограничения admin.
+ mux.HandleFunc("GET /api/access/me", middleware.AuthMiddleware(handlers.CurrentAccessHandler))
+ mux.HandleFunc("GET /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
+ mux.HandleFunc("PUT /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
 	// новый код chat: обновление сохранённых актов из ведомостей.
 	for _,path:=range []string{"refresh-all","{actId}/refresh"} {
 		mux.HandleFunc("POST /api/agreements/{id}/work-orders/acts/"+path,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
@@ -296,3 +301,5 @@ func NewRouter() http.Handler {
 
 	return middleware.CorsMiddleware(mux)
 }
+
+

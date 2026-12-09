@@ -20,15 +20,15 @@ func WithActivityJournal(db *gorm.DB, record models.ActivityLog, run func(scoped
 		if record.CreatedAt.IsZero() {
 			record.CreatedAt = db.NowFunc()
 		}
-		const insertHeader = `INSERT INTO activity_logs(created_at,user_id,user_login,action,object)
-			SELECT created_at,user_id,user_login,action,object FROM _brm_activity_request WHERE log_id IS NULL`
+		const insertHeader = `INSERT INTO activity_logs(created_at,user_id,user_login,action,object,access_scope)
+			SELECT created_at,user_id,user_login,action,object,access_scope FROM _brm_activity_request WHERE log_id IS NULL`
 		err = scoped.Transaction(func(tx *gorm.DB) error {
 			if err := tx.Exec(`CREATE TEMP TABLE _brm_activity_request
-				(log_id INTEGER, created_at DATETIME, user_id INTEGER, user_login TEXT, action TEXT, object TEXT)`).Error; err != nil {
+				(log_id INTEGER, created_at DATETIME, user_id INTEGER, user_login TEXT, action TEXT, object TEXT, access_scope TEXT)`).Error; err != nil {
 				return err
 			}
-			if err := tx.Exec(`INSERT INTO temp._brm_activity_request(created_at,user_id,user_login,action,object)
-				VALUES(?,?,?,?,?)`, record.CreatedAt, record.UserID, record.UserLogin, record.Action, record.Object).Error; err != nil {
+			if err := tx.Exec(`INSERT INTO temp._brm_activity_request(created_at,user_id,user_login,action,object,access_scope)
+				VALUES(?,?,?,?,?,?)`, record.CreatedAt, record.UserID, record.UserLogin, record.Action, record.Object, record.AccessScope).Error; err != nil {
 				return err
 			}
 			// И заголовок, и его временный log_id откатываются вместе с первой

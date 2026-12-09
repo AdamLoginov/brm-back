@@ -293,6 +293,7 @@ type User struct {
 
 type Agreement struct {
 	gorm.Model
+	IsOffice     bool           `gorm:"not null;default:false" json:"is_office"` // новый код chat: BRM-2, назначается явно, независимо от названия.
 	Name         string         `gorm:"not null" json:"name"`
 	ShortName    string         `json:"short_name"`
 	Number       string         `gorm:"not null" json:"number"`

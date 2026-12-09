@@ -25,8 +25,9 @@ func FileAuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "Пользователь недоступен", 401)
 			return
 		}
-		next(w, r)
+		serveWithAgreementAccess(w, r, next, id) // новый код chat: те же актуальные права при скачивании
 	}
 }
 
 // --------- конец нового кода chat
+

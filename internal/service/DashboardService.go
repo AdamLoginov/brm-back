@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"gorm.io/gorm"
 	"math/big"
+	"project/internal/access" // новый код chat: BRM-1
 	"project/internal/models"
 	"strings"
 	"time"
@@ -102,7 +103,7 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 		dayPeople[key] = map[uint]bool{}
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Agreement{}).Select("id, coalesce(nullif(short_name,''),name) as name").Order("name,id").Find(&result.Agreements).Error; err != nil {
+		if err := access.Scope(tx, "", "id").Model(&models.Agreement{}).Select("id, coalesce(nullif(short_name,''),name) as name").Order("name,id").Find(&result.Agreements).Error; err != nil {
 			return err
 		}
 		people := map[uint]bool{}
@@ -117,9 +118,18 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 				return err
 			}
 			for _, m := range months {
-				row.MonthID = m.ID
-				if err := dashboardSalary(tx, m, &row); err != nil {
-					return err
+				// новый код chat: каждый показатель принадлежит своему разделу.
+				permissions, restricted := access.From(tx.Statement.Context)
+				if !restricted || permissions.Any(a.ID, "timesheet", "accruals", "daily-allowance") {
+					row.MonthID = m.ID
+				} // новый код chat: ссылка на разрешённый раздел.
+				if !restricted || permissions.Allows(a.ID, "accruals") {
+					if err := dashboardSalary(tx, m, &row); err != nil {
+						return err
+					}
+				}
+				if restricted && !permissions.Allows(a.ID, "timesheet") {
+					continue
 				}
 				for _, mark := range m.TimeSheets {
 					date, err := time.Parse("2006-01-02", mark.Date)
@@ -148,14 +158,16 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 				}
 			}
 			row.People = len(members)
-			if err := tx.Model(&models.Expenses{}).Select("coalesce(sum(cast(round(price*100) as integer)),0) as expense, coalesce(sum(case when account='employee' and coalesce(is_reimbursed,0)=0 then cast(round(price*100) as integer) else 0 end),0) as refund").Where("agreement_id=? and substr(coalesce(nullif(expense_date,''),created_at),1,7)=?", a.ID, start.Format("2006-01")).Row().Scan(&row.Expense, &row.Refund); err != nil {
+			if err := access.Scope(tx, "expenses", "agreement_id").Model(&models.Expenses{}).Select("coalesce(sum(cast(round(price*100) as integer)),0) as expense, coalesce(sum(case when account='employee' and coalesce(is_reimbursed,0)=0 then cast(round(price*100) as integer) else 0 end),0) as refund").Where("agreement_id=? and substr(coalesce(nullif(expense_date,''),created_at),1,7)=?", a.ID, start.Format("2006-01")).Row().Scan(&row.Expense, &row.Refund); err != nil {
 				return err
 			}
-			if err := tx.Raw(`select coalesce(sum(-balance),0) from (select sum(amount) balance from (
+			if permissions, restricted := access.From(tx.Statement.Context); !restricted || permissions.Allows(a.ID, "daily-allowance") {
+				if err := tx.Raw(`select coalesce(sum(-balance),0) from (select sum(amount) balance from (
  select employee_card_id, -amount_kopecks amount from daily_allowance_accruals where agreement_id=? and deleted_at is null and date<?
  union all select employee_card_id, amount_kopecks from daily_allowance_payments where agreement_id=? and deleted_at is null and date<?)
  group by employee_card_id having sum(amount)<0)`, a.ID, cutoff.Format("2006-01-02"), a.ID, cutoff.Format("2006-01-02")).Row().Scan(&row.AllowanceDebt); err != nil {
-				return err
+					return err
+				}
 			}
 			result.Rows = append(result.Rows, row)
 		}

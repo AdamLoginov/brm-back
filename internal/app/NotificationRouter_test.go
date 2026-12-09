@@ -33,6 +33,7 @@ func TestNotificationRoutes(t *testing.T) {
 	}
 	users := []models.User{{Login: "author"}, {Login: "receiver"}}
 	db.Create(&users)
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	call := func(method, url, body string, user uint) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, url, strings.NewReader(body))

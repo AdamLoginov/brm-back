@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gorm.io/gorm"
 	"math/big"
+	"project/internal/access" // новый код chat: BRM-1
 	"project/internal/models"
 	"sort"
 	"strings"
@@ -59,7 +60,7 @@ func GetEmployeeStatistics(db *gorm.DB, employeeID uint, year int) (EmployeeStat
 		}
 		var months []models.TimeSheetMonth
 		// новый код chat: табели сотрудника за все годы для списка доступных периодов
-		if err := tx.Where("id IN (?)", tx.Model(&models.TimeSheet{}).Select("time_sheet_month_id").Where("employee_card_id = ?", employeeID)).Find(&months).Error; err != nil {
+		if err := access.Scope(tx, "timesheet", "agreement_id").Where("id IN (?)", tx.Model(&models.TimeSheet{}).Select("time_sheet_month_id").Where("employee_card_id = ?", employeeID)).Find(&months).Error; err != nil {
 			return err
 		}
 		byID := map[uint]models.TimeSheetMonth{}

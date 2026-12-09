@@ -49,10 +49,11 @@ func TestDailyAllowanceRoutes(t *testing.T) {
 	if err := db.Create(&models.TimeSheet{AgreementID: agreement.ID, TimeSheetMonthID: month.ID, EmployeeCardID: employee.ID, Date: yesterday.Format("2006-01-02"), Status: "1"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": 1, "exp": time.Now().Add(time.Hour).Unix()}).SignedString(config.JWTKey)
 	if err != nil {
 		t.Fatal(err)
 	}
+	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
 	router := NewRouter()
 	call := func(method, path, body string, auth bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
