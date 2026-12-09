@@ -129,6 +129,39 @@ func Migrate(db *gorm.DB) error {
 
 type Snapshot map[uint]map[string]bool
 
+// новый код chat: BRM-3. Маска отключений договора накладывается поверх сохранённых персональных прав.
+var groupSections = [][]string{
+	{"timesheet", "daily-allowance", "accruals", "advances", "alimony", "penalties", "expenses", "bonuses", "debts", "payment"},
+	{"work-orders", "work-timesheet", "work-positions", "warehouse", "documents"},
+	{"contacts"}, {"tools", "ppe", "consumables"}, {"orders"}, {"estimates"},
+}
+
+func ValidDisabledGroups(mask uint) bool { return mask < 1<<len(groupSections) }
+
+func Effective(db *gorm.DB, user uint) (Snapshot, error) {
+	s, err := Load(db, user)
+	if err != nil {
+		return nil, err
+	}
+	var disabled []struct {
+		ID             uint
+		DisabledGroups uint
+	}
+	if err = db.Table("agreements").Select("id, disabled_groups").Where("disabled_groups <> 0 AND deleted_at IS NULL").Scan(&disabled).Error; err != nil {
+		return nil, err
+	}
+	for _, a := range disabled {
+		for i, sections := range groupSections {
+			if a.DisabledGroups&(1<<i) != 0 {
+				for _, section := range sections {
+					delete(s[a.ID], section)
+				}
+			}
+		}
+	}
+	return s, nil
+}
+
 func Load(db *gorm.DB, user uint) (Snapshot, error) {
 	rows := []Grant{}
 	if err := db.Where("user_id = ?", user).Find(&rows).Error; err != nil {

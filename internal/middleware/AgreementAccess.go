@@ -88,7 +88,7 @@ func serveWithAgreementAccess(w http.ResponseWriter, r *http.Request, next http.
 		http.Error(w, "Не удалось проверить права доступа", 503)
 		return
 	}
-	s, err := access.Load(database.DB, user)
+	s, err := access.Effective(database.DB, user) // новый код chat: BRM-3
 	if err != nil {
 		http.Error(w, "Не удалось проверить права доступа", 503)
 		return

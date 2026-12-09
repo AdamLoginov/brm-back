@@ -5,6 +5,7 @@ import (
 	"gorm.io/gorm/clause" // новый код chat
 	"log"
 	"net/http"
+	"project/internal/access"
 	"project/internal/database"
 	"project/internal/models"
 	"time"
@@ -60,6 +61,10 @@ func CreateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	} // новый код chat
 	// новый код chat: договор создаётся без присланных вложенных записей.
 	agreement.ID = 0
+	if !access.ValidDisabledGroups(agreement.DisabledGroups) {
+		http.Error(w, "Некорректные разделы договора", 400)
+		return
+	} // новый код chat
 	if err := database.ForRequest(r).Omit(clause.Associations).Create(&agreement).Error; err != nil {
 		if officeConflict(w, err) {
 			return
@@ -78,7 +83,8 @@ func UpdateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	// новый код chat: отсутствие поля в старой или параллельно открытой форме сохраняет назначение офиса.
 	var input struct {
 		models.Agreement
-		Office *bool `json:"is_office"`
+		Office         *bool `json:"is_office"`
+		DisabledGroups *uint `json:"disabled_groups"` // новый код chat: старые клиенты сохраняют выбор
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -96,6 +102,14 @@ func UpdateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	if input.Office != nil {
 		agreement.IsOffice = *input.Office
 		fields = append(fields, "IsOffice")
+	}
+	if input.DisabledGroups != nil {
+		if !access.ValidDisabledGroups(*input.DisabledGroups) {
+			http.Error(w, "Некорректные разделы договора", 400)
+			return
+		}
+		agreement.DisabledGroups = *input.DisabledGroups
+		fields = append(fields, "DisabledGroups")
 	}
 	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select(fields).Updates(agreement).Error; err != nil {
 		if officeConflict(w, err) {

@@ -12,7 +12,7 @@ import (
 )
 
 func CurrentAccessHandler(w http.ResponseWriter, r *http.Request) {
-	s, err := access.Load(database.DB, middleware.CurrentUserID(r))
+	s, err := access.Effective(database.DB, middleware.CurrentUserID(r)) // новый код chat: BRM-3
 	if err != nil {
 		http.Error(w, "Не удалось загрузить права", 500)
 		return

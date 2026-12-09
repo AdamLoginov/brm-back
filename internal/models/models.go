@@ -292,6 +292,7 @@ type User struct {
 }
 
 type Agreement struct {
+	DisabledGroups uint `gorm:"not null;default:0" json:"disabled_groups"` // новый код chat: BRM-3, ноль включает все группы
 	gorm.Model
 	IsOffice     bool           `gorm:"not null;default:false" json:"is_office"` // новый код chat: BRM-2, назначается явно, независимо от названия.
 	Name         string         `gorm:"not null" json:"name"`
