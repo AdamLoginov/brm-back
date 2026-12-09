@@ -63,6 +63,8 @@ func TestBRM2OfficeRoutes(t *testing.T) {
 	}
 	available(0, true)
 	save(a.ID, true, 200)
+	// новый код chat: изменение реквизитов без поля офиса не должно освобождать назначение.
+	call("POST", fmt.Sprintf("/api/agreements/update/%d", a.ID), fmt.Sprintf(`{"id":%d,"name":"Офис после изменения"}`, a.ID), 200)
 	available(0, false)
 	available(a.ID, true)
 	available(b.ID, false)

@@ -75,19 +75,29 @@ func CreateAgreementHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func UpdateAgreementHandler(w http.ResponseWriter, r *http.Request) {
-	var agreement models.Agreement
+	// новый код chat: отсутствие поля в старой или параллельно открытой форме сохраняет назначение офиса.
+	var input struct {
+		models.Agreement
+		Office *bool `json:"is_office"`
+	}
 
-	if err := json.NewDecoder(r.Body).Decode(&agreement); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		msg := "[Error] Ошибка чтения данных"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
 		return
 	}
 
+	agreement := input.Agreement
 	if !validContractDate(w, agreement.ContractDate) {
 		return
 	} // новый код chat
-	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select("Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "ContractDate", "Status", "IsOffice").Updates(agreement).Error; err != nil {
+	fields := []string{"Name", "ShortName", "Number", "Customer", "Address", "Price", "DateEnd", "ContractDate", "Status"}
+	if input.Office != nil {
+		agreement.IsOffice = *input.Office
+		fields = append(fields, "IsOffice")
+	}
+	if err := database.ForRequest(r).Model(&models.Agreement{}).Where("id = ?", agreement.ID).Select(fields).Updates(agreement).Error; err != nil {
 		if officeConflict(w, err) {
 			return
 		} // новый код chat: BRM-2
