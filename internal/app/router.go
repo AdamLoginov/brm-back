@@ -88,6 +88,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("POST /api/employee-specializations/{id}", middleware.AuthMiddleware(handlers.SaveEmployeeSpecialization))
 	mux.HandleFunc("DELETE /api/employee-specializations/{id}", middleware.AuthMiddleware(handlers.DeleteEmployeeSpecialization))
 	// --------- конец нового кода chat
+	mux.HandleFunc("GET /api/employee-options",middleware.AuthMiddleware(handlers.EmployeeOptionsHandler))
 	mux.HandleFunc("GET /api/employeecards", middleware.AuthMiddleware(handlers.GetAllEmployeeCardHandler))
 	mux.HandleFunc("GET /api/employeescard/{id}/detail", middleware.AuthMiddleware(handlers.GetEmployeeCardDetailHandler))
 	mux.HandleFunc("GET /api/employeescard/{id}/statistics", middleware.AuthMiddleware(handlers.EmployeeStatisticsHandler)) // новый код chat: статистика за год

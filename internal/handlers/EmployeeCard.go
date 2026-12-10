@@ -51,6 +51,22 @@ func GetAllEmployeeCardAgreementHandler(w http.ResponseWriter, r *http.Request) 
 	json.NewEncoder(w).Encode(employeeCards)
 }
 
+// Минимальный набор для выбора человека в доступных разделах сайта.
+func EmployeeOptionsHandler(w http.ResponseWriter, r *http.Request) {
+	var options []struct {
+		ID          uint
+		Name        string  `json:"name"`
+		Surname     *string `json:"surname"`
+		MiddleName  *string `json:"middle_name"`
+		Status      bool    `json:"status"`
+		AgreementID uint    `json:"agreement_id"`
+	}
+	if err := database.DB.Model(&models.EmployeeCard{}).Order("id").Find(&options).Error; err != nil {
+		workError(w, err)
+		return
+	}
+	workJSON(w, options)
+}
 func GetAllEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 	var employeeCard []models.EmployeeCard
 	// новый код chat: документы для проверки заполненности загружаются только по запросу
@@ -84,7 +100,7 @@ func CreateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// --------- конец нового кода chat
-	if err := saveEmployeeProfile(database.ForRequest(r), &employeeCard, ""); err != nil {
+	if err := saveEmployeeProfile(database.ForRequest(r).WithContext(r.Context()), &employeeCard, ""); err != nil {
 		msg := "[Error] Не удалось создать карточку сотрудника"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusInternalServerError)
@@ -112,7 +128,7 @@ func UpdateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 	if !validateEmployeeEmployment(w, &employeeCard) {
 		return
 	} // новый код chat: проверка месячной зарплаты при изменении
-	if err := saveEmployeeProfile(database.ForRequest(r), &employeeCard, employeeCardID); err != nil {
+	if err := saveEmployeeProfile(database.ForRequest(r).WithContext(r.Context()), &employeeCard, employeeCardID); err != nil {
 		msg := "[Error] Ошибка при обнавлении данных"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)

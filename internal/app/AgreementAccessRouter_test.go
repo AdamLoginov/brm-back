@@ -46,6 +46,38 @@ func TestBRM1AccessRoutes(t *testing.T) {
 			t.Fatalf("want %d got %d: %s", status, w.Code, w.Body.String())
 		}
 	}
+	assert(call("GET", "/api/employeecards", ""), 403)
+	assert(call("GET", "/api/employeescard/1/detail", ""), 403)
+	assert(call("GET", "/api/employee-options", ""), 200)
+	// Пользователей можно смотреть отдельно от права менять их учётные записи.
+	assert(call("GET", "/api/users", ""), 200)
+	assert(call("POST", "/api/users/create", "{}"), 403)
+	assert(call("POST", fmt.Sprintf("/api/users/update/%d", user.ID), "{}"), 403)
+	assert(call("DELETE", fmt.Sprintf("/api/users/delete/%d", user.ID), ""), 403)
+	assert(call("PUT", fmt.Sprintf("/api/users/%d/access", user.ID), `{"employee_permissions":{"view_employees":true,"edit_employees":true,"manage_access":true}}`), 403)
+	employee := models.EmployeeCard{Name: "Проверка", SalaryRate: "9876", OfficiallyEmployed: true, MonthlySalaryKopecks: 3500000}
+	if err := db.Create(&employee).Error; err != nil {
+		t.Fatal(err)
+	}
+	assert(call("POST", "/api/employeescard/create", "{}"), 403)
+	assert(call("DELETE", fmt.Sprintf("/api/employeescard/delete/%d", employee.ID), ""), 403)
+	if err := db.Model(&access.Policy{}).Where("user_id=?", user.ID).Updates(map[string]any{"view_employees": true, "edit_employees": true, "manage_access": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Кадровые права сами по себе не разрешают менять настройки пользователей.
+	assert(call("PUT", fmt.Sprintf("/api/users/%d/access", user.ID), `{"agreements":[]}`), 403)
+	if err := db.Model(&access.Policy{}).Where("user_id=?", user.ID).Update("manage_users", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	detail := call("GET", fmt.Sprintf("/api/employeescard/%d/detail", employee.ID), "")
+	assert(detail, 200)
+	if strings.Contains(detail.Body.String(), "salary_rate") || strings.Contains(detail.Body.String(), "monthly_salary_kopecks") {
+		t.Fatal("hidden salary in profile")
+	}
+	assert(call("POST", fmt.Sprintf("/api/employeescard/%d/update", employee.ID), `{"name":"Новое имя","officially_employed":true,"salary_rate":"1","monthly_salary_kopecks":1}`), 200)
+	if err := db.First(&employee, employee.ID).Error; err != nil || employee.SalaryRate != "9876" || employee.MonthlySalaryKopecks != 3500000 {
+		t.Fatal("hidden salary overwritten", err)
+	}
 	assert(call("GET", fmt.Sprintf("/api/agreements/%d", a.ID), ""), 403)
 	panel := call("GET", fmt.Sprintf("/api/users/%d/access", user.ID), "")
 	assert(panel, 200)

@@ -68,7 +68,33 @@ var Sections = []Section{
 	{"orders", "Заказы"}, {"estimates", "Сметы"}, {"tools", "Инструменты"}, {"ppe", "СИЗ"}, {"consumables", "Расходники"}, {"payment", "Выплаты"},
 }
 
+type EmployeePermissions struct {
+	CreateEmployees    bool `gorm:"not null;default:false" json:"-"`
+	EditEmployees      bool `gorm:"not null;default:false" json:"edit_employees"`
+	DeleteEmployees    bool `gorm:"not null;default:false" json:"-"`
+	ManageUsers        bool `gorm:"not null;default:false" json:"manage_users"`
+	ManageAccess       bool `gorm:"not null;default:false" json:"manage_access"`
+	ViewEmployees      bool `gorm:"not null;default:false" json:"view_employees"`
+	ViewEmployeeSalary bool `gorm:"not null;default:false" json:"view_employee_salary"`
+}
+
+func (p EmployeePermissions) CanManageAccess() bool {
+	return p.ManageUsers && p.ManageAccess
+}
+
+type employeePermissionsKey struct{}
+
+func WithEmployeePermissions(ctx context.Context, p EmployeePermissions) context.Context {
+	return context.WithValue(ctx, employeePermissionsKey{}, p)
+}
+func EmployeeRights(ctx context.Context) (EmployeePermissions, bool) {
+	p, ok := ctx.Value(employeePermissionsKey{}).(EmployeePermissions)
+	return p, ok
+}
+
 type Policy struct {
+	EmployeePermissions `gorm:"embedded"`
+
 	UserID  uint `gorm:"primaryKey;autoIncrement:false" json:"user_id"`
 	DenyNew bool `gorm:"not null" json:"deny_new"`
 }
@@ -113,6 +139,55 @@ func Migrate(db *gorm.DB) error {
 				if err := tx.Exec(sql).Error; err != nil {
 					return err
 				}
+			}
+		}
+		// Первичная выдача кадровых прав не повторяется при перезапуске.
+		var initialized int64
+		if err := tx.Model(&Migration{}).Where("id=?", "employee-permissions").Count(&initialized).Error; err != nil {
+			return err
+		}
+		if initialized == 0 {
+			if err := tx.Exec("UPDATE access_policies SET view_employees=1, view_employee_salary=1").Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "employee-permissions"}).Error; err != nil {
+				return err
+			}
+		}
+		// Первичная выдача новых действий не перезаписывает последующие настройки.
+		if err := tx.Model(&Migration{}).Where("id=?", "employee-actions").Count(&initialized).Error; err != nil {
+			return err
+		}
+		if initialized == 0 {
+			if err := tx.Exec("UPDATE access_policies SET create_employees=1,edit_employees=1,delete_employees=1,manage_access=1 WHERE view_employees=1").Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "employee-actions"}).Error; err != nil {
+				return err
+			}
+		}
+		// Объединяем старые права без выдачи ранее запрещённых действий.
+		if err := tx.Model(&Migration{}).Where("id=?", "employee-list-edit").Count(&initialized).Error; err != nil {
+			return err
+		}
+		if initialized == 0 {
+			if err := tx.Exec("UPDATE access_policies SET edit_employees=0, manage_access=0 WHERE NOT (view_employees AND create_employees AND edit_employees AND delete_employees)").Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "employee-list-edit"}).Error; err != nil {
+				return err
+			}
+		}
+		// Первичная выдача управления учётными записями действующим управляющим правами.
+		if err := tx.Model(&Migration{}).Where("id=?", "user-list-edit").Count(&initialized).Error; err != nil {
+			return err
+		}
+		if initialized == 0 {
+			if err := tx.Exec("UPDATE access_policies SET manage_users=1 WHERE view_employees AND edit_employees AND manage_access").Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "user-list-edit"}).Error; err != nil {
+				return err
 			}
 		}
 		for _, sql := range []string{
@@ -229,14 +304,23 @@ type AgreementSetting struct {
 	Sections    []string `json:"sections"`
 }
 type Settings struct {
-	DenyNew    bool               `json:"deny_new"`
-	Agreements []AgreementSetting `json:"agreements"`
+	EmployeePermissions *EmployeePermissions `json:"employee_permissions,omitempty"`
+	DenyNew             bool                 `json:"deny_new"`
+	Agreements          []AgreementSetting   `json:"agreements"`
 }
 
 func Save(db *gorm.DB, user uint, input Settings) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		// Сначала блокируем запись политик, затем проверяем и заменяем полный набор в этой транзакции.
-		result := tx.Model(&Policy{}).Where("user_id = ?", user).Update("deny_new", input.DenyNew)
+		updates := map[string]any{"deny_new": input.DenyNew}
+		if p := input.EmployeePermissions; p != nil {
+			updates["view_employees"] = p.ViewEmployees
+			updates["view_employee_salary"] = p.ViewEmployees && p.ViewEmployeeSalary
+			updates["edit_employees"] = p.ViewEmployees && p.EditEmployees
+			updates["manage_users"] = p.ManageUsers
+			updates["manage_access"] = p.CanManageAccess()
+		}
+		result := tx.Model(&Policy{}).Where("user_id = ?", user).Updates(updates)
 		if result.Error != nil {
 			return result.Error
 		}

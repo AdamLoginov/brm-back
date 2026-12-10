@@ -39,6 +39,27 @@ func shortenActivityText(value string) string {
 	return string([]rune(value)[:89]) + "…"
 }
 
+// Видимость кадровых данных одинакова в анонсе и подробностях журнала.
+func employeeActivityChange(db *gorm.DB, row models.ActivityChange) (models.ActivityChange, bool) {
+	change, ok := database.PublicActivityChange(row)
+	rights, scoped := access.EmployeeRights(db.Statement.Context)
+	if !ok || !scoped || !strings.HasPrefix(change.Object, "Карточка сотрудника") {
+		return change, ok
+	}
+	if !rights.ViewEmployees {
+		return models.ActivityChange{}, false
+	}
+	if !rights.ViewEmployeeSalary {
+		visible := change.Fields[:0]
+		for _, field := range change.Fields {
+			if field.Label != "Ставка за смену, ₽" && field.Label != "Официальная зарплата в месяц" {
+				visible = append(visible, field)
+			}
+		}
+		change.Fields = visible
+	}
+	return change, len(change.Fields) > 0
+}
 func needsActivityDetails(change models.ActivityChange) bool {
 	if len(change.Fields) > 1 || utf8.RuneCountInString(change.Object) > 90 {
 		return true
@@ -82,7 +103,7 @@ func activityPreviews(db *gorm.DB, logs []models.ActivityLog) (map[uint]*activit
 			if state.hasDetails && state.first.Action == state.action {
 				continue
 			}
-			visible, ok := database.PublicActivityChange(row)
+			visible, ok := employeeActivityChange(db, row)
 			if !ok {
 				continue
 			}
@@ -193,7 +214,7 @@ func ReadActivityChanges(db *gorm.DB, eventID, after uint, limit int) ([]models.
 			return nil, false, err
 		}
 		for _, row := range rows {
-			visible, ok := database.PublicActivityChange(row)
+			visible, ok := employeeActivityChange(db, row)
 			if !ok {
 				continue
 			}

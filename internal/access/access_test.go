@@ -26,6 +26,23 @@ func fixture(t *testing.T) *gorm.DB {
 	}
 	return db
 }
+func TestEmployeePermissionDefaults(t *testing.T) {
+	db := fixture(t)
+	var old Policy
+	if err := db.First(&old, "user_id=?", 1).Error; err != nil || !old.ViewEmployees || !old.ViewEmployeeSalary {
+		t.Fatal(old, err)
+	}
+	if err := db.Exec("INSERT INTO users(id) VALUES(3)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var fresh Policy
+	if err := db.First(&fresh, "user_id=?", 3).Error; err != nil || fresh.ViewEmployees || fresh.ViewEmployeeSalary {
+		t.Fatal(fresh, err)
+	}
+}
 func TestMigrationAndNewPolicies(t *testing.T) {
 	db := fixture(t)
 	s, e := Load(db, 1)

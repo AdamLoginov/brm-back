@@ -6,6 +6,7 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"net/http"
+	"project/internal/access"
 	"project/internal/database"
 	"project/internal/models"
 	"project/internal/service"
@@ -81,6 +82,11 @@ func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) 
 			}
 		}
 		employee.Specializations = nil
+		rights, guarded := access.EmployeeRights(db.Statement.Context)
+		if guarded && !rights.ViewEmployeeSalary {
+			employee.SalaryRate = ""
+			employee.MonthlySalaryKopecks = 0
+		}
 		if id == "" {
 			if err := tx.Omit("Specializations").Create(employee).Error; err != nil {
 				return err
@@ -95,6 +101,10 @@ func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) 
 				return err
 			}
 			employee.ID = uint(key)
+			if guarded && !rights.ViewEmployeeSalary {
+				employee.SalaryRate = existing.SalaryRate
+				employee.MonthlySalaryKopecks = existing.MonthlySalaryKopecks
+			}
 			// новый код chat: увольнение или смена договора снимают все закрепления инструментов
 			if employee.Status || existing.AgreementID != employee.AgreementID {
 				if err := tx.Model(&models.Tool{}).Where("employee_card_id = ?", key).Update("employee_card_id", nil).Error; err != nil {

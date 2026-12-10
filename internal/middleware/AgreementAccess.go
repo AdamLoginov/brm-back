@@ -94,7 +94,30 @@ func serveWithAgreementAccess(w http.ResponseWriter, r *http.Request, next http.
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	r = r.WithContext(access.With(r.Context(), s))
+	var policy access.Policy
+	if err := database.DB.Where("user_id=?", user).Find(&policy).Error; err != nil {
+		http.Error(w, "Не удалось проверить доступ", 503)
+		return
+	}
+	path := r.URL.Path
+	// Права на операции с учётными записями проверяются отдельно от редактора разрешений.
+	switch r.Pattern {
+	case "POST /api/users/create", "POST /api/users/update/{id}", "DELETE /api/users/delete/{id}":
+		if !policy.ManageUsers {
+			http.Error(w, "Нет права изменять список пользователей", http.StatusForbidden)
+			return
+		}
+	}
+	if !policy.ViewEmployees && (path == "/api/employeecards" || strings.HasPrefix(path, "/api/employeescard/") || strings.HasPrefix(path, "/api/files/documents/") || strings.HasPrefix(path, "/api/employee-specializations")) {
+		http.Error(w, "Доступ к сотрудникам закрыт", 403)
+		return
+	}
+	// Для всех изменений списка сотрудников действует одно право.
+	if r.Method != "GET" && r.Method != "HEAD" && (strings.HasPrefix(path, "/api/employeescard/") || strings.HasPrefix(path, "/api/employee-specializations") || strings.HasPrefix(path, "/api/agreements/employee/")) && !(policy.ViewEmployees && policy.EditEmployees) {
+		http.Error(w, "Изменение списка сотрудников недоступно", http.StatusForbidden)
+		return
+	}
+	r = r.WithContext(access.WithEmployeePermissions(access.With(r.Context(), s), policy.EmployeePermissions))
 	if err = checkAgreementRequest(r, s); err != nil {
 		status, message := 503, "Не удалось проверить права доступа"
 		switch {

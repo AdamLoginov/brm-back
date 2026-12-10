@@ -23,7 +23,7 @@ func TestWorkReferences(t *testing.T) {
 	previous := database.DB
 	database.DB = db
 	t.Cleanup(func() { database.DB = previous; sql, _ := db.DB(); sql.Close() })
-	if err := db.AutoMigrate(&models.Agreement{}, &models.EmployeeCard{}, &models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, &models.WorkOrderShift{}, &models.WorkOrderTask{}, &models.WarehouseMaterial{}); err != nil {
+	if err := db.AutoMigrate(&models.Agreement{}, &models.EmployeeCard{}, &models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, &models.WorkOrderGuest{}, &models.WorkOrderShift{}, &models.WorkOrderTask{}, &models.WarehouseMaterial{}); err != nil {
 		t.Fatal(err)
 	}
 	a, b := models.Agreement{Name: "A"}, models.Agreement{Name: "B"}

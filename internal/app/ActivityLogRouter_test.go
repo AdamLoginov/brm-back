@@ -31,6 +31,9 @@ func TestActivityLogRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepareAccessRouterTest(t) // новый код chat: миграция доступа в изолированной тестовой БД
+	if err := db.Exec("INSERT INTO access_policies(user_id,deny_new,manage_users) VALUES(11,1,1)").Error; err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter()
 	request := func(method, path, body, login string, want int) *httptest.ResponseRecorder {
 		t.Helper()

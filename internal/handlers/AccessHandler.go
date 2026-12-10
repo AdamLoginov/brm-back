@@ -17,7 +17,12 @@ func CurrentAccessHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Не удалось загрузить права", 500)
 		return
 	}
-	workJSON(w, s)
+	if r.URL.Query().Get("include_employees") != "1" {
+		workJSON(w, s)
+		return
+	}
+	rights, _ := access.EmployeeRights(r.Context())
+	workJSON(w, map[string]any{"grants": s, "employees": rights})
 }
 func UserAccessHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
@@ -31,6 +36,11 @@ func UserAccessHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "PUT" {
+		rights, _ := access.EmployeeRights(r.Context())
+		if !rights.CanManageAccess() {
+			http.Error(w, "Нет права изменять настройки доступа", http.StatusForbidden)
+			return
+		}
 		var input access.Settings
 		if !workDecode(w, r, &input) {
 			return
@@ -69,7 +79,7 @@ func UserAccessHandler(w http.ResponseWriter, r *http.Request) {
 	if user.EmployeeCard.MiddleName != nil {
 		name += " " + *user.EmployeeCard.MiddleName
 	}
-	json.NewEncoder(w).Encode(map[string]any{"login": user.Login, "full_name": name, "deny_new": policy.DenyNew, "agreements": agreements, "sections": access.Sections, "grants": s})
+	json.NewEncoder(w).Encode(map[string]any{"employee_permissions": policy.EmployeePermissions, "login": user.Login, "full_name": name, "deny_new": policy.DenyNew, "agreements": agreements, "sections": access.Sections, "grants": s})
 }
 
 // --------- конец нового кода chat

@@ -46,9 +46,12 @@ func writeAccessResponse(w http.ResponseWriter, r *http.Request, next http.Handl
 		root := ""
 		agreement := uint(0)
 		p := strings.Split(path, "/")
+		if rights, ok := access.EmployeeRights(r.Context()); ok && (!rights.ViewEmployees || !rights.ViewEmployeeSalary) {
+			projectEmployeeCards(value, rights)
+		}
 		if p[0] == "users" || path == "access/me" {
 			w.WriteHeader(out.status)
-			w.Write(out.body.Bytes())
+			json.NewEncoder(w).Encode(value)
 			return
 		}
 		switch p[0] {
@@ -151,6 +154,33 @@ func writeAccessResponse(w http.ResponseWriter, r *http.Request, next http.Handl
 	}
 	w.WriteHeader(out.status)
 	w.Write(out.body.Bytes())
+}
+
+// Сокращаем только кадровые карточки, включая вложенные в ответы других разделов.
+func projectEmployeeCards(value any, rights access.EmployeePermissions) {
+	switch v := value.(type) {
+	case []any:
+		for _, x := range v {
+			projectEmployeeCards(x, rights)
+		}
+	case map[string]any:
+		if _, card := v["pasport_number"]; card {
+			delete(v, "salary_rate")
+			delete(v, "monthly_salary_kopecks")
+			if !rights.ViewEmployees {
+				for k := range v {
+					switch k {
+					case "ID", "name", "surname", "middle_name", "status", "agreement_id", "dismissal_date", "is_itr":
+					default:
+						delete(v, k)
+					}
+				}
+			}
+		}
+		for _, x := range v {
+			projectEmployeeCards(x, rights)
+		}
+	}
 }
 func filterAccessJSON(v any, kind string, a uint, s access.Snapshot) any {
 	switch x := v.(type) {
