@@ -8,8 +8,51 @@ import (
 	"project/internal/database"
 	"project/internal/middleware"
 	"project/internal/models"
+	"project/internal/service"
 	"strconv"
 )
+
+// Новый код chat: общий список получателей системной задачи о сроке документа.
+func SystemNotificationsHandler(w http.ResponseWriter, r *http.Request) {
+	db := database.ForRequest(r)
+	rights, _ := access.EmployeeRights(r.Context())
+	if r.Method == http.MethodPut {
+		if !rights.CanManageAccess() {
+			http.Error(w, "Нет права изменять настройки", 403)
+			return
+		}
+		var input models.SystemNotificationRule
+		if !workDecode(w, r, &input) {
+			return
+		}
+		input.Kind = service.SystemNotificationsKey
+		if input.AllUsers {
+			input.UserIDs = nil
+		} else if len(input.UserIDs) > 0 {
+			var count int64
+			if err := db.Model(&models.User{}).Where("id IN ?", input.UserIDs).Count(&count).Error; err != nil {
+				http.Error(w, "Ошибка проверки пользователей", 500)
+				return
+			}
+			if int(count) != len(input.UserIDs) {
+				http.Error(w, "Обновите список пользователей", 400)
+				return
+			}
+		}
+		if err := db.Save(&input).Error; err != nil {
+			http.Error(w, "Не удалось сохранить получателей", 500)
+			return
+		}
+		w.WriteHeader(204)
+		return
+	}
+	rule, err := service.SystemNotificationRecipients(db)
+	if err != nil {
+		http.Error(w, "Не удалось загрузить получателей", 500)
+		return
+	}
+	workJSON(w, map[string]any{"rule": rule, "can_edit": rights.CanManageAccess()})
+}
 
 func CurrentAccessHandler(w http.ResponseWriter, r *http.Request) {
 	s, err := access.Effective(database.DB, middleware.CurrentUserID(r)) // новый код chat: BRM-3

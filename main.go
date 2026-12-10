@@ -21,6 +21,7 @@ func main() {
 	}
 
 	service.CreateBalanceForUser()
+	go service.RunDocumentExpiryReminders(database.DB)
 
 	if os.Getenv("MAIL_ENABLED") == "true" {
 		mailworker.StartEmailMonitoring(database.DB)

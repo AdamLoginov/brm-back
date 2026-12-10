@@ -184,6 +184,7 @@ type EmployeeCard struct {
 }
 
 type CategoryEmployeeDocument struct {
+	HasExpiry bool `json:"has_expiry"` // новый код chat: категория со сроком действия
 	gorm.Model
 	GroupID           *uint                  `json:"group_id"`                        // новый код chat: необязательная надкатегория
 	Group             *EmployeeDocumentGroup `gorm:"foreignKey:GroupID" json:"group"` // новый код chat
@@ -215,6 +216,8 @@ type StoredFile struct {
 // --------- конец нового кода chat
 
 type EmployeeDocuments struct {
+	ExpiresOn   string `gorm:"index" json:"expires_on"`
+	RemindedFor string `json:"-"` // дата, для которой уже создана задача
 	gorm.Model
 	StoredFileID               *uint                    `gorm:"index" json:"stored_file_id,omitempty"` // новый код chat: старые пути остаются совместимыми
 	DocumentName               string                   `json:"document_name"`
@@ -690,6 +693,13 @@ type Task struct {
 }
 
 // --------- новый код chat: личные уведомления о событиях задач
+// Новый код chat: получатели настраиваются отдельно для каждого вида системных оповещений.
+type SystemNotificationRule struct {
+	Kind     string `gorm:"primaryKey" json:"-"`
+	AllUsers bool   `json:"all_users"`
+	UserIDs  []uint `gorm:"serializer:json" json:"user_ids"`
+}
+
 type Notification struct {
 	gorm.Model
 	RecipientID uint       `gorm:"index:idx_notification_recipient;not null" json:"recipient_id"`

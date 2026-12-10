@@ -259,8 +259,12 @@ func FileLocation(tx *gorm.DB, storedID *uint, legacy string) (string, error) {
 	return filepath.Clean(legacy), nil
 }
 
-func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.EmployeeCard, category models.CategoryEmployeeDocument, original string, reader io.Reader, author uint) (*models.EmployeeDocuments, error) {
-	doc := models.EmployeeDocuments{EmployeeCardID: employee.ID, CategoryEmployeeDocumentID: category.ID, FileName: original}
+func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.EmployeeCard, category models.CategoryEmployeeDocument, original string, reader io.Reader, author uint, expiry ...string) (*models.EmployeeDocuments, error) {
+	date, err := documentExpiry(category, expiry)
+	if err != nil {
+		return nil, err
+	}
+	doc := models.EmployeeDocuments{ExpiresOn: date, EmployeeCardID: employee.ID, CategoryEmployeeDocumentID: category.ID, FileName: original}
 	if err := tx.Create(&doc).Error; err != nil {
 		return nil, err
 	}
@@ -279,7 +283,7 @@ func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.Empl
 }
 
 // новый код chat: смена категории одного документа с сохранением его ID.
-func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint) error {
+func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint, expiry ...string) error {
 	FileStorageMutex.Lock()
 	defer FileStorageMutex.Unlock()
 	batch := &FileStorageBatch{}
@@ -293,6 +297,15 @@ func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint) er
 		var category models.CategoryEmployeeDocument
 		if err := tx.First(&category, categoryID).Error; err != nil {
 			return err
+		}
+		date, err := documentExpiry(category, expiry)
+		if err != nil {
+			return err
+		}
+		if date != doc.ExpiresOn {
+			if err := tx.Model(&doc).Updates(map[string]any{"expires_on": date, "reminded_for": ""}).Error; err != nil {
+				return err
+			}
 		}
 		if doc.CategoryEmployeeDocumentID == categoryID {
 			return nil

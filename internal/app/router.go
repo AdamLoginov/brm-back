@@ -1,51 +1,53 @@
 package app
 
 import (
-	"strings"
 	"net/http"
 	"project/internal/handlers"
 	"project/internal/middleware"
+	"strings"
 )
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
- mux.HandleFunc("GET /api/agreement-office-availability", middleware.AuthMiddleware(handlers.AgreementOfficeAvailability)) // новый код chat: BRM-2
- // новый код chat: персональные права без ограничения admin.
- mux.HandleFunc("GET /api/access/me", middleware.AuthMiddleware(handlers.CurrentAccessHandler))
- mux.HandleFunc("GET /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
- mux.HandleFunc("PUT /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
+	mux.HandleFunc("GET /api/agreement-office-availability", middleware.AuthMiddleware(handlers.AgreementOfficeAvailability)) // новый код chat: BRM-2
+	// новый код chat: персональные права без ограничения admin.
+	mux.HandleFunc("GET /api/access/me", middleware.AuthMiddleware(handlers.CurrentAccessHandler))
+	mux.HandleFunc("GET /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
+	mux.HandleFunc("PUT /api/users/{id}/access", middleware.AuthMiddleware(handlers.UserAccessHandler))
 	// новый код chat: обновление сохранённых актов из ведомостей.
-	for _,path:=range []string{"refresh-all","{actId}/refresh"} {
-		mux.HandleFunc("POST /api/agreements/{id}/work-orders/acts/"+path,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
+	for _, path := range []string{"refresh-all", "{actId}/refresh"} {
+		mux.HandleFunc("POST /api/agreements/{id}/work-orders/acts/"+path, middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
 	}
-	for _, method := range []string{"GET","PUT"} { // новый код chat: настройки подписантов передачи
-		mux.HandleFunc(method+" /api/agreements/{id}/work-orders/transfers/signers",middleware.AuthMiddleware(handlers.TransferSignersHandler))
+	for _, method := range []string{"GET", "PUT"} { // новый код chat: настройки подписантов передачи
+		mux.HandleFunc(method+" /api/agreements/{id}/work-orders/transfers/signers", middleware.AuthMiddleware(handlers.TransferSignersHandler))
 	}
 	// новый код chat: маршруты актов приёма-передачи
-	for _, path := range []string{"GET /transfers","POST /transfers","GET /transfers/{transferId}","PUT /transfers/{transferId}","DELETE /transfers/{transferId}","POST /transfers/{transferId}/refresh","GET /transfers/{transferId}/excel"}{
-		method, suffix, _ := strings.Cut(path," ")
-		mux.HandleFunc(method+" /api/agreements/{id}/work-orders"+suffix,middleware.AuthMiddleware(handlers.TransferActHandler))
+	for _, path := range []string{"GET /transfers", "POST /transfers", "GET /transfers/{transferId}", "PUT /transfers/{transferId}", "DELETE /transfers/{transferId}", "POST /transfers/{transferId}/refresh", "GET /transfers/{transferId}/excel"} {
+		method, suffix, _ := strings.Cut(path, " ")
+		mux.HandleFunc(method+" /api/agreements/{id}/work-orders"+suffix, middleware.AuthMiddleware(handlers.TransferActHandler))
 	}
 	// новый код chat: акты выполненных работ и их подписанты
-	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/acts","POST /api/agreements/{id}/work-orders/acts","GET /api/agreements/{id}/work-orders/acts/signers","PUT /api/agreements/{id}/work-orders/acts/signers","POST /api/agreements/{id}/work-orders/acts/preview","GET /api/agreements/{id}/work-orders/acts/{actId}","PUT /api/agreements/{id}/work-orders/acts/{actId}","DELETE /api/agreements/{id}/work-orders/acts/{actId}","POST /api/agreements/{id}/work-orders/acts/{actId}/preview","GET /api/agreements/{id}/work-orders/acts/{actId}/excel"}{
-		mux.HandleFunc(pattern,middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
+	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/acts", "POST /api/agreements/{id}/work-orders/acts", "GET /api/agreements/{id}/work-orders/acts/signers", "PUT /api/agreements/{id}/work-orders/acts/signers", "POST /api/agreements/{id}/work-orders/acts/preview", "GET /api/agreements/{id}/work-orders/acts/{actId}", "PUT /api/agreements/{id}/work-orders/acts/{actId}", "DELETE /api/agreements/{id}/work-orders/acts/{actId}", "POST /api/agreements/{id}/work-orders/acts/{actId}/preview", "GET /api/agreements/{id}/work-orders/acts/{actId}/excel"} {
+		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.CompletedWorkActHandler))
 	}
 	mux.HandleFunc("PUT /api/agreements/{id}/work-orders/statement-documents/{documentId}/number", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
-	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/create-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
-	mux.HandleFunc("GET /api/agreements/{id}/work-orders/statement-documents/export", middleware.AuthMiddleware(handlers.WorkStatementExportHandler)) // новый код chat
-	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/refresh-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler)) // новый код chat
+	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/create-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler))         // новый код chat
+	mux.HandleFunc("GET /api/agreements/{id}/work-orders/statement-documents/export", middleware.AuthMiddleware(handlers.WorkStatementExportHandler))                // новый код chat
+	mux.HandleFunc("POST /api/agreements/{id}/work-orders/statement-documents/refresh-all", middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler))        // новый код chat
 	// новый код chat: документы по ведомостям объёмов
 	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/statement-documents", "POST /api/agreements/{id}/work-orders/statement-documents", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}", "DELETE /api/agreements/{id}/work-orders/statement-documents/{documentId}", "POST /api/agreements/{id}/work-orders/statement-documents/{documentId}/refresh", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}/excel"} {
 		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler))
 	}
-	mux.HandleFunc("GET /api/activity-log", middleware.AuthMiddleware(handlers.ActivityLogHandler)) // новый код chat: журнал для вошедших пользователей
-	mux.HandleFunc("GET /api/activity-log/{id}/changes", middleware.AuthMiddleware(handlers.ActivityChangesHandler)) // новый код chat
-	mux.HandleFunc("GET /api/dashboard", middleware.AuthMiddleware(handlers.DashboardHandler)) // новый код chat
-	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/timesheet/excel", middleware.AuthMiddleware(handlers.WorkOrderTimesheetExcelHandler)) // новый код chat
+	mux.HandleFunc("GET /api/system/notifications", middleware.AuthMiddleware(handlers.SystemNotificationsHandler))
+	mux.HandleFunc("PUT /api/system/notifications", middleware.AuthMiddleware(handlers.SystemNotificationsHandler))
+	mux.HandleFunc("GET /api/activity-log", middleware.AuthMiddleware(handlers.ActivityLogHandler))                                                                           // новый код chat: журнал для вошедших пользователей
+	mux.HandleFunc("GET /api/activity-log/{id}/changes", middleware.AuthMiddleware(handlers.ActivityChangesHandler))                                                          // новый код chat
+	mux.HandleFunc("GET /api/dashboard", middleware.AuthMiddleware(handlers.DashboardHandler))                                                                                // новый код chat
+	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/timesheet/excel", middleware.AuthMiddleware(handlers.WorkOrderTimesheetExcelHandler))                 // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/blocks/{blockId}/statement", middleware.AuthMiddleware(handlers.WorkOrderPositionExcelHandler))       // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/statements/{statementMode}", middleware.AuthMiddleware(handlers.WorkOrderPositionExcelHandler))       // новый код chat: все ведомости одной книгой
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/positions/{positionId}/statement", middleware.AuthMiddleware(handlers.WorkOrderPositionExcelHandler)) // новый код chat: ведомость по шаблону
-	mux.HandleFunc("PATCH /api/agreements/{id}/work-orders/books/{bookId}/task-group", middleware.AuthMiddleware(handlers.WorkTaskGroupHandler)) // новый код chat
+	mux.HandleFunc("PATCH /api/agreements/{id}/work-orders/books/{bookId}/task-group", middleware.AuthMiddleware(handlers.WorkTaskGroupHandler))                              // новый код chat
 	mux.HandleFunc("PATCH /api/agreements/{id}/work-orders/tasks/{taskId}", middleware.AuthMiddleware(handlers.WorkOrderHandler))                                             // новый код chat
 	mux.HandleFunc("GET /api/agreements/{id}/work-orders/books/{bookId}/positions/excel", middleware.AuthMiddleware(handlers.WorkOrderPositionExcelHandler))                  // новый код chat: сводка всех позиций
 	// --------- новый код chat: Excel доступен с той же авторизацией, что и книга
@@ -88,7 +90,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("POST /api/employee-specializations/{id}", middleware.AuthMiddleware(handlers.SaveEmployeeSpecialization))
 	mux.HandleFunc("DELETE /api/employee-specializations/{id}", middleware.AuthMiddleware(handlers.DeleteEmployeeSpecialization))
 	// --------- конец нового кода chat
-	mux.HandleFunc("GET /api/employee-options",middleware.AuthMiddleware(handlers.EmployeeOptionsHandler))
+	mux.HandleFunc("GET /api/employee-options", middleware.AuthMiddleware(handlers.EmployeeOptionsHandler))
 	mux.HandleFunc("GET /api/employeecards", middleware.AuthMiddleware(handlers.GetAllEmployeeCardHandler))
 	mux.HandleFunc("GET /api/employeescard/{id}/detail", middleware.AuthMiddleware(handlers.GetEmployeeCardDetailHandler))
 	mux.HandleFunc("GET /api/employeescard/{id}/statistics", middleware.AuthMiddleware(handlers.EmployeeStatisticsHandler)) // новый код chat: статистика за год
@@ -127,7 +129,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/suppliers/categoryes", middleware.AuthMiddleware(handlers.GetAllCategorySupplierHandler))
 
 	// Supplier Handlers
-	mux.HandleFunc("PUT /api/supplier/{id}", middleware.AuthMiddleware(handlers.UpdateSupplier)) // новый код chat
+	mux.HandleFunc("PUT /api/supplier/{id}", middleware.AuthMiddleware(handlers.UpdateSupplier))                            // новый код chat
 	mux.HandleFunc("PUT /api/supplier/{id}/manager/{managerId}", middleware.AuthMiddleware(handlers.UpdateSupplierManager)) // новый код chat
 	mux.HandleFunc("DELETE /api/supplier/delete/{id}", middleware.AuthMiddleware(handlers.DeleteSupplierHandler))
 	mux.HandleFunc("DELETE /api/supplier/manager/delete/{id}", middleware.AuthMiddleware(handlers.DeleteManagerCard))
@@ -302,5 +304,3 @@ func NewRouter() http.Handler {
 
 	return middleware.CorsMiddleware(mux)
 }
-
-

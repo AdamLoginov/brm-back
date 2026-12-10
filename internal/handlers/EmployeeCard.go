@@ -201,10 +201,14 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 		if err := tx.First(&category, categoryID).Error; err != nil {
 			return err
 		}
-		_, err := service.SaveEmployeeDocument(tx, batch, employee, category, header.Filename, file, middleware.CurrentUserID(r))
+		_, err := service.SaveEmployeeDocument(tx, batch, employee, category, header.Filename, file, middleware.CurrentUserID(r), r.FormValue("expires_on"))
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, service.ErrDocumentExpiry) {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 		log.Printf("[UPLOAD ERROR] %v", err)
 		status := http.StatusInternalServerError
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -227,7 +231,8 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 func UpdateEmployeeCardDocumentCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	var input struct {
-		CategoryID uint `json:"category_employee_document_id"`
+		ExpiresOn  string `json:"expires_on"`
+		CategoryID uint   `json:"category_employee_document_id"`
 	}
 	if err != nil || id == 0 {
 		http.Error(w, "Некорректный документ", 400)
@@ -240,7 +245,11 @@ func UpdateEmployeeCardDocumentCategoryHandler(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Выберите категорию", 400)
 		return
 	}
-	err = service.ChangeEmployeeDocumentCategory(database.ForRequest(r), uint(id), input.CategoryID, middleware.CurrentUserID(r))
+	err = service.ChangeEmployeeDocumentCategory(database.ForRequest(r), uint(id), input.CategoryID, middleware.CurrentUserID(r), input.ExpiresOn)
+	if errors.Is(err, service.ErrDocumentExpiry) {
+		http.Error(w, err.Error(), 400)
+		return
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		http.Error(w, "Документ или категория не найдены", 404)
 		return
