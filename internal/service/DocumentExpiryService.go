@@ -52,9 +52,27 @@ func SystemNotificationRecipients(db *gorm.DB) (models.SystemNotificationRule, e
 }
 
 func checkDocumentExpiry(db *gorm.DB, now time.Time) error {
+	today := now.In(taskTimeZone).Format(time.DateOnly)
+	// Новый код chat: прежние системные задачи определяем по исходному уведомлению о назначении.
+	// Так обновляется и задача, созданная за неделю до истечения, без повторного назначения.
+	openSystemTasks := db.Model(&models.Task{}).Where("COALESCE(from_user_id,0) = 0 AND status = ?", false)
+	assigned := db.Model(&models.Notification{}).Select("task_id").Where("kind = ? AND actor_name = ?", "assigned", "Система")
+	missingTasks := assigned.Session(&gorm.Session{}).Where("task_message LIKE ?", "Укажите срок действия документа «%")
+	if err := openSystemTasks.Session(&gorm.Session{}).Where("priority <> ? AND id IN (?)", 9, missingTasks).Update("priority", 9).Error; err != nil {
+		return err
+	}
+	expiryTasks := assigned.Session(&gorm.Session{}).Where("task_message LIKE ?", "У сотрудника % истекает срок документа «%")
+	if err := openSystemTasks.Session(&gorm.Session{}).Where("due_date > '' AND due_date < ? AND priority <> ? AND id IN (?)", today, 5, expiryTasks).Update("priority", 5).Error; err != nil {
+		return err
+	}
 	var docs []models.EmployeeDocuments
 	cutoff := now.In(taskTimeZone).AddDate(0, 0, 7).Format(time.DateOnly)
-	if err := db.Where("expires_on > '' AND expires_on <= ? AND COALESCE(reminded_for,'') <> expires_on", cutoff).Find(&docs).Error; err != nil {
+	// Для старых документов отсутствие даты может храниться как NULL или пустая строка.
+	const missing = "missing_expiry"
+	requiredCategories := db.Model(&models.CategoryEmployeeDocument{}).Select("id").Where("has_expiry = ?", true)
+	pending := db.Where("category_employee_document_id IN (?)", requiredCategories).
+		Where("COALESCE(expires_on,'') <= ? AND COALESCE(reminded_for,'') <> COALESCE(NULLIF(expires_on,''),?)", cutoff, missing)
+	if err := pending.Find(&docs).Error; err != nil {
 		return err
 	}
 	for _, doc := range docs {
@@ -77,7 +95,12 @@ func checkDocumentExpiry(db *gorm.DB, now time.Time) error {
 			if len(users) == 0 {
 				return nil
 			}
-			result := tx.Model(&doc).Where("expires_on = ? AND COALESCE(reminded_for,'') <> expires_on", doc.ExpiresOn).Update("reminded_for", doc.ExpiresOn)
+			marker := doc.ExpiresOn
+			if marker == "" {
+				marker = missing
+			}
+			result := tx.Model(&doc).Where("category_employee_document_id = ? AND category_employee_document_id IN (?)", doc.CategoryEmployeeDocumentID, requiredCategories).
+				Where("COALESCE(expires_on,'') = ? AND COALESCE(reminded_for,'') <> ?", doc.ExpiresOn, marker).Update("reminded_for", marker)
 			if result.Error != nil || result.RowsAffected == 0 {
 				return result.Error
 			}
@@ -95,11 +118,21 @@ func checkDocumentExpiry(db *gorm.DB, now time.Time) error {
 				}
 				return err
 			}
-			date, err := time.Parse(time.DateOnly, doc.ExpiresOn)
-			if err != nil {
-				return err
+			task := models.Task{Priority: 1, ToUserID: users[0].ID, DueDate: cutoff}
+			if doc.ExpiresOn == "" {
+				task.Priority = 9
+				task.Message = fmt.Sprintf("Укажите срок действия документа «%s» у сотрудника %s. Файл: %s.", category.CategoryName, dailyEmployeeName(employee), doc.FileName)
+			} else {
+				date, err := time.Parse(time.DateOnly, doc.ExpiresOn)
+				if err != nil {
+					return err
+				}
+				task.Message = fmt.Sprintf("У сотрудника %s истекает срок документа «%s». Действителен до %s.", dailyEmployeeName(employee), category.CategoryName, date.Format("02.01.2006"))
+				task.DueDate = doc.ExpiresOn
+				if doc.ExpiresOn < today {
+					task.Priority = 5
+				}
 			}
-			task := models.Task{Message: fmt.Sprintf("У сотрудника %s истекает срок документа «%s». Действителен до %s.", dailyEmployeeName(employee), category.CategoryName, date.Format("02.01.2006")), DueDate: doc.ExpiresOn, Priority: 1, ToUserID: users[0].ID}
 			if err := tx.Omit(clause.Associations, "FromUserID").Create(&task).Error; err != nil {
 				return err
 			}

@@ -270,7 +270,8 @@ func RenameEmployeeDocumentCategoryHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var input struct {
-		Name string `json:"category_name"`
+		Name      string `json:"category_name"`
+		HasExpiry *bool  `json:"has_expiry"`
 	}
 	if !workDecode(w, r, &input) {
 		return
@@ -280,7 +281,7 @@ func RenameEmployeeDocumentCategoryHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Введите название категории", 400)
 		return
 	}
-	err = service.RenameEmployeeDocumentCategory(database.ForRequest(r), uint(id), name, middleware.CurrentUserID(r))
+	err = service.RenameEmployeeDocumentCategory(database.ForRequest(r), uint(id), name, middleware.CurrentUserID(r), input.HasExpiry)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		http.Error(w, "Запись не найдена", 404)
 		return

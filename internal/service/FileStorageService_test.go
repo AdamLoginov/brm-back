@@ -65,7 +65,7 @@ func TestRenameEmployeeDocumentCategory(t *testing.T) {
 	if err := os.Rename(path, path+".bak"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1); err == nil {
+	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1, nil); err == nil {
 		t.Fatal("expected missing file error")
 	}
 	var saved models.CategoryEmployeeDocument
@@ -78,7 +78,7 @@ func TestRenameEmployeeDocumentCategory(t *testing.T) {
 	if err := os.Rename(path+".bak", path); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1); err != nil {
+	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != "Диплом" {

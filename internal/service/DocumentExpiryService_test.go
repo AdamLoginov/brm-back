@@ -76,3 +76,62 @@ func TestDocumentExpiryReminder(t *testing.T) {
 		t.Fatalf("unexpected notifications: %v, %v", notices, err)
 	}
 }
+
+func TestMissingDocumentExpiry(t *testing.T) {
+	db, _ := notificationFixture(t)
+	if err := db.AutoMigrate(&models.SystemNotificationRule{}, &models.EmployeeCard{}, &models.CategoryEmployeeDocument{}, &models.EmployeeDocuments{}); err != nil {
+		t.Fatal(err)
+	}
+	emp := models.EmployeeCard{Name: "Ivan"}
+	category := models.CategoryEmployeeDocument{CategoryName: "Permit"}
+	for _, v := range []any{&emp, &category} {
+		if err := db.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := models.EmployeeDocuments{EmployeeCardID: emp.ID, CategoryEmployeeDocumentID: category.ID, FileName: "permit.pdf"}
+	if err := db.Create(&doc).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&doc).Update("expires_on", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, taskTimeZone)
+	check := func(day time.Time, want int) {
+		t.Helper()
+		if err := checkDocumentExpiry(db, day); err != nil {
+			t.Fatal(err)
+		}
+		var tasks []models.Task
+		if err := db.Order("id").Find(&tasks).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(tasks) != want {
+			t.Fatalf("got %d tasks, want %d", len(tasks), want)
+		}
+		if want > 0 && (tasks[0].DueDate != "2027-01-05" || tasks[0].Priority != 9) {
+			t.Fatal(tasks[0].DueDate)
+		}
+	}
+	check(now, 0)
+	if err := db.Model(&category).Update("has_expiry", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(now, 1)
+	check(now.AddDate(0, 0, 1), 1)
+	if err := db.Model(&doc).Update("expires_on", "2027-01-06").Error; err != nil {
+		t.Fatal(err)
+	}
+	check(now, 1)
+	check(now.AddDate(0, 0, 1), 2)
+	for _, step := range []struct {
+		day      int
+		priority uint
+	}{{8, 1}, {9, 5}} {
+		check(now.AddDate(0, 0, step.day), 2)
+		var expiry models.Task
+		if err := db.Last(&expiry).Error; err != nil || expiry.Priority != step.priority {
+			t.Fatalf("priority=%d want %d err=%v", expiry.Priority, step.priority, err)
+		}
+	}
+}

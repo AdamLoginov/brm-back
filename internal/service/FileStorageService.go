@@ -372,7 +372,7 @@ func clearDocumentPath(obsolete string) {
 }
 
 // новый код chat: название и все новые пути фиксируются одной транзакцией.
-func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, author uint) error {
+func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, author uint, hasExpiry *bool) error {
 	FileStorageMutex.Lock()
 	defer FileStorageMutex.Unlock()
 	batch := &FileStorageBatch{}
@@ -382,6 +382,12 @@ func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, author ui
 		var category models.CategoryEmployeeDocument
 		if err := tx.First(&category, id).Error; err != nil {
 			return err
+		}
+		// Новый код chat: изменение срока не требует перемещения файлов.
+		if hasExpiry != nil && category.HasExpiry != *hasExpiry {
+			if err := tx.Model(&category).Update("has_expiry", *hasExpiry).Error; err != nil {
+				return err
+			}
 		}
 		if category.CategoryName == name {
 			return nil
