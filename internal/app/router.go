@@ -9,6 +9,9 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	for _, method := range []string{"GET", "PUT"} {
+		mux.HandleFunc(method+" /api/agreements/{id}/work-plan", middleware.AuthMiddleware(handlers.WorkPlanHandler))
+	}
 	mux.HandleFunc("GET /api/agreement-office-availability", middleware.AuthMiddleware(handlers.AgreementOfficeAvailability)) // новый код chat: BRM-2
 	// новый код chat: персональные права без ограничения admin.
 	mux.HandleFunc("GET /api/access/me", middleware.AuthMiddleware(handlers.CurrentAccessHandler))

@@ -61,7 +61,7 @@ type Section struct {
 }
 
 var Sections = []Section{
-	{"work-orders", "Книга наряд-заданий"}, {"work-timesheet", "Табель по книге"}, {"work-positions", "Ведомости объёмов"},
+	{"work-plan", "План работ"}, {"work-orders", "Книга наряд-заданий"}, {"work-timesheet", "Табель по книге"}, {"work-positions", "Ведомости объёмов"},
 	{"warehouse", "Склад"}, {"documents", "Документы"}, {"contacts", "Контакты"}, {"timesheet", "Табель"},
 	{"daily-allowance", "Суточные"}, {"accruals", "Начисления"}, {"advances", "Авансы"}, {"alimony", "Алименты"},
 	{"bonuses", "Премии"}, {"penalties", "Штрафы"}, {"debts", "Долги"}, {"expenses", "Расходы"},
@@ -127,6 +127,9 @@ func Migrate(db *gorm.DB) error {
 		}
 		keys := []string{"SELECT '' AS section"}
 		for _, s := range Sections {
+			if s.Key == "work-plan" {
+				continue
+			} // Отдельный триггер совместим со старыми базами.
 			keys = append(keys, "SELECT '"+s.Key+"'")
 		}
 		values := strings.Join(keys, " UNION ALL ")
@@ -140,6 +143,22 @@ func Migrate(db *gorm.DB) error {
 					return err
 				}
 			}
+		}
+		// Начальная настройка плана наследует права на книгу один раз.
+		var planMigration int64
+		if err := tx.Model(&Migration{}).Where("id=?", "work-plan").Count(&planMigration).Error; err != nil {
+			return err
+		}
+		if planMigration == 0 {
+			if err := tx.Exec("INSERT OR IGNORE INTO access_grants(user_id,agreement_id,section) SELECT user_id,agreement_id,'work-plan' FROM access_grants WHERE section='work-orders'").Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "work-plan"}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec("CREATE TRIGGER IF NOT EXISTS brm_access_work_plan AFTER INSERT ON agreements BEGIN INSERT OR IGNORE INTO access_grants(user_id,agreement_id,section) SELECT p.user_id,NEW.id,'work-plan' FROM access_policies p JOIN users u ON u.id=p.user_id WHERE p.deny_new=0 AND u.deleted_at IS NULL; END").Error; err != nil {
+			return err
 		}
 		// Первичная выдача кадровых прав не повторяется при перезапуске.
 		var initialized int64
@@ -207,7 +226,7 @@ type Snapshot map[uint]map[string]bool
 // новый код chat: BRM-3. Маска отключений договора накладывается поверх сохранённых персональных прав.
 var groupSections = [][]string{
 	{"timesheet", "daily-allowance", "accruals", "advances", "alimony", "penalties", "expenses", "bonuses", "debts", "payment"},
-	{"work-orders", "work-timesheet", "work-positions", "warehouse", "documents"},
+	{"work-plan", "work-orders", "work-timesheet", "work-positions", "warehouse", "documents"},
 	{"contacts"}, {"tools", "ppe", "consumables"}, {"orders"}, {"estimates"},
 }
 
