@@ -222,6 +222,13 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 				section = "timesheet"
 				if len(parts) > 4 && parts[4] != "employees" {
 					section = "accruals"
+					rights, _ := access.EmployeeRights(r.Context())
+					if parts[4] == "accruals" && len(parts) > 5 && parts[5] == "rate" && !rights.EditShiftRates {
+						return denied
+					}
+					if (parts[4] == "approval" || parts[4] == "employee-approvals") && !rights.ApprovePayments {
+						return denied
+					}
 				} else if r.Method == "GET" && s.Any(a, "timesheet", "accruals", "advances", "alimony", "bonuses", "penalties", "debts", "daily-allowance") {
 					section = ""
 				}

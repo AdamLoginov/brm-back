@@ -234,6 +234,8 @@ type EmployeeDocuments struct {
 type TimeSheetMonth struct {
 	gorm.Model
 	EmployeeShiftRates map[uint]string `gorm:"serializer:json" json:"-"`
+	// Ручные изменения ставки только в этом табеле.
+	EditedShiftRates map[uint]bool `gorm:"serializer:json" json:"-"`
 	DailyAllowanceDisabledIDs []uint `gorm:"serializer:json" json:"daily_allowance_disabled_ids"` // новый код chat: отключённые суточные в этом месяце
 	HiddenEmployeeIDs         []uint `gorm:"serializer:json" json:"hidden_employee_ids"`          // новый код chat: скрытие строк без удаления отметок и зарплаты
 	// --------- новый код chat: настройки месячного табеля, точные десятичные часы
@@ -260,6 +262,7 @@ type SalaryAccrual struct {
 	TotalHours        string `json:"total_hours"`
 	ShiftHours        string `json:"shift_hours"` // новый код chat: дробная норма из табеля
 	SalaryRateKopecks int64  `json:"salary_rate_kopecks"`
+	ShiftRateEdited bool `gorm:"-" json:"shift_rate_edited,omitempty"`
 	AmountKopecks     int64  `json:"amount_kopecks"`
 }
 

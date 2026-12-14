@@ -37,10 +37,16 @@ func UpdateSalaryShiftRate(db *gorm.DB, agreement, month, employee uint, text, r
 			if row.Approved || revision == "" || row.Revision != revision {
 				return ErrSalaryApprovalConflict
 			}
+			if rate == row.SalaryRateKopecks {
+				return nil
+			}
 			path := fmt.Sprintf(`$."%d"`, employee)
 			value := fmt.Sprintf("%d.%02d", rate/100, rate%100)
 			if err := tx.Model(&models.TimeSheetMonth{}).Where("id = ? AND agreement_id = ?", month, agreement).
-				UpdateColumn("employee_shift_rates", gorm.Expr("json_set(coalesce(nullif(employee_shift_rates,'null'),'{}'), ?, ?)", path, value)).Error; err != nil {
+				UpdateColumns(map[string]interface{}{
+					"employee_shift_rates": gorm.Expr("json_set(coalesce(nullif(employee_shift_rates,'null'),'{}'), ?, ?)", path, value),
+					"edited_shift_rates":   gorm.Expr("json_set(coalesce(nullif(edited_shift_rates,'null'),'{}'), ?, json('true'))", path),
+				}).Error; err != nil {
 				return err
 			}
 			after, err := calculateSalaryApproval(tx, agreement, month, true)

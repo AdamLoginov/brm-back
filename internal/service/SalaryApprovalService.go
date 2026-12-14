@@ -95,6 +95,7 @@ func GetSalaryCalculation(db *gorm.DB, agreementID, monthID uint, calculate bool
 		}
 		for i := range result.Accruals {
 			result.Accruals[i].HasAlimony = alimonyByEmployee[result.Accruals[i].EmployeeCardID]
+			result.Accruals[i].ShiftRateEdited = month.EditedShiftRates[result.Accruals[i].EmployeeCardID]
 		}
 		return nil
 		// --------- конец нового кода chat

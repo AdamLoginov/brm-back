@@ -73,6 +73,8 @@ type EmployeePermissions struct {
 	EditEmployees      bool `gorm:"not null;default:false" json:"edit_employees"`
 	DeleteEmployees    bool `gorm:"not null;default:false" json:"-"`
 	ManageUsers        bool `gorm:"not null;default:false" json:"manage_users"`
+	EditShiftRates     bool `gorm:"not null;default:false" json:"edit_shift_rates"`
+	ApprovePayments    bool `gorm:"not null;default:false" json:"approve_payments"`
 	ManageAccess       bool `gorm:"not null;default:false" json:"manage_access"`
 	ViewEmployees      bool `gorm:"not null;default:false" json:"view_employees"`
 	ViewEmployeeSalary bool `gorm:"not null;default:false" json:"view_employee_salary"`
@@ -337,6 +339,8 @@ func Save(db *gorm.DB, user uint, input Settings) error {
 			updates["view_employee_salary"] = p.ViewEmployees && p.ViewEmployeeSalary
 			updates["edit_employees"] = p.ViewEmployees && p.EditEmployees
 			updates["manage_users"] = p.ManageUsers
+			updates["edit_shift_rates"] = p.EditShiftRates
+			updates["approve_payments"] = p.ApprovePayments
 			updates["manage_access"] = p.CanManageAccess()
 		}
 		result := tx.Model(&Policy{}).Where("user_id = ?", user).Updates(updates)
