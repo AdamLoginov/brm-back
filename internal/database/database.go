@@ -93,6 +93,17 @@ func InitDB() {
 		&models.Task{}, &models.TaskAttachment{}, // новый код chat
 	)
 	// новый код chat: BRM-2, единственный офис, без назначения по названию.
+	if err := DB.Exec(`
+CREATE INDEX IF NOT EXISTS idx_sheet_period ON time_sheet_months(agreement_id,year,month) WHERE deleted_at IS NULL;
+CREATE TRIGGER IF NOT EXISTS sheet_period_insert BEFORE INSERT ON time_sheet_months
+WHEN NEW.deleted_at IS NULL AND EXISTS (SELECT 1 FROM time_sheet_months WHERE agreement_id=NEW.agreement_id AND year=NEW.year AND month=NEW.month AND deleted_at IS NULL)
+BEGIN SELECT RAISE(ABORT,'duplicate_timesheet_period'); END;
+CREATE TRIGGER IF NOT EXISTS sheet_period_update BEFORE UPDATE OF month,year,agreement_id,deleted_at ON time_sheet_months
+WHEN NEW.deleted_at IS NULL AND (NEW.month IS NOT OLD.month OR NEW.year IS NOT OLD.year OR NEW.agreement_id IS NOT OLD.agreement_id OR OLD.deleted_at IS NOT NULL)
+AND EXISTS (SELECT 1 FROM time_sheet_months WHERE id<>OLD.id AND agreement_id=NEW.agreement_id AND year=NEW.year AND month=NEW.month AND deleted_at IS NULL)
+BEGIN SELECT RAISE(ABORT,'duplicate_timesheet_period'); END;`).Error; err != nil {
+		panic(err)
+	}
 	if err := MigrateAgreementOffice(DB); err != nil {
 		panic(err)
 	}

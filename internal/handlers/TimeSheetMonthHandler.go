@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm" // новый код chat
 	"log"
 	"net/http"
+	"strings"
 	"project/internal/database"
 	"project/internal/models"
 	"project/internal/service" // новый код chat
@@ -124,6 +125,10 @@ func CreateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := database.ForRequest(r).Create(&timeSheetMonth).Error; err != nil {
+		if strings.Contains(err.Error(), "duplicate_timesheet_period") {
+			http.Error(w, fmt.Sprintf("Табель за %02d.%04d по этому договору уже существует.", input.Month, input.Year), http.StatusConflict)
+			return
+		}
 		msg := "[Error] Ошибка при записи данных в базу"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -217,6 +222,10 @@ func UpdateTimeSheetMonthHandler(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		log.Println(err)
+		if strings.Contains(err.Error(), "duplicate_timesheet_period") {
+			http.Error(w, fmt.Sprintf("Табель за %02d.%04d по этому договору уже существует.", input.Month, input.Year), http.StatusConflict)
+			return
+		}
 		http.Error(w, "Не удалось обновить табель и штрафы", http.StatusInternalServerError)
 		return
 	}

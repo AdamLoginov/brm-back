@@ -18,6 +18,23 @@ import (
 
 var employeeProfileMutex sync.Mutex
 
+var errClosedEmployeeAgreement = errors.New("Нельзя прикрепить сотрудника к завершённому договору")
+
+func checkEmployeeAgreement(tx *gorm.DB, id uint) error {
+	if id == 0 {
+		return nil
+	}
+	var agreement models.Agreement
+	if err := tx.Select("id", "status").First(&agreement, id).Error; err != nil {
+		return err
+	}
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(agreement.Status), "ё", "е")) {
+	case "закончен", "законченный", "завершен", "завершенный":
+		return errClosedEmployeeAgreement
+	}
+	return nil
+}
+
 func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) error {
 	// новый код chat: реквизиты приказа необязательны и сохраняются независимо от официального статуса
 	employee.EmploymentOrderNumber = strings.TrimSpace(employee.EmploymentOrderNumber)
@@ -88,7 +105,10 @@ func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) 
 			employee.MonthlySalaryKopecks = 0
 		}
 		if id == "" {
-			if err := tx.Omit("Specializations").Create(employee).Error; err != nil {
+			if err := checkEmployeeAgreement(tx, employee.AgreementID); err != nil {
+				return err
+			}
+			if err := tx.Omit("Specializations", "Agreement").Create(employee).Error; err != nil {
 				return err
 			}
 		} else {
@@ -99,6 +119,11 @@ func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) 
 			var existing models.EmployeeCard
 			if err := tx.First(&existing, key).Error; err != nil {
 				return err
+			}
+			if existing.AgreementID != employee.AgreementID {
+				if err := checkEmployeeAgreement(tx, employee.AgreementID); err != nil {
+					return err
+				}
 			}
 			employee.ID = uint(key)
 			if guarded && !rights.ViewEmployeeSalary {

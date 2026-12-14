@@ -101,6 +101,10 @@ func CreateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// --------- конец нового кода chat
 	if err := saveEmployeeProfile(database.ForRequest(r).WithContext(r.Context()), &employeeCard, ""); err != nil {
+		if errors.Is(err, errClosedEmployeeAgreement) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		msg := "[Error] Не удалось создать карточку сотрудника"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusInternalServerError)
@@ -129,6 +133,10 @@ func UpdateEmployeeCardHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	} // новый код chat: проверка месячной зарплаты при изменении
 	if err := saveEmployeeProfile(database.ForRequest(r).WithContext(r.Context()), &employeeCard, employeeCardID); err != nil {
+		if errors.Is(err, errClosedEmployeeAgreement) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		msg := "[Error] Ошибка при обнавлении данных"
 		log.Println(msg)
 		http.Error(w, msg, http.StatusBadRequest)
@@ -335,6 +343,9 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 	// --------- новый код chat: перевод и снятие ответственного выполняются вместе
 	if err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if employee.AgreementID != input.AgreementID {
+			if err := checkEmployeeAgreement(tx, input.AgreementID); err != nil {
+				return err
+			}
 			if err := tx.Model(&models.Tool{}).Where("employee_card_id = ?", employee.ID).Update("employee_card_id", nil).Error; err != nil {
 				return err
 			}
@@ -344,6 +355,10 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 		}
 		return tx.Model(&employee).Update("agreement_id", input.AgreementID).Error
 	}); err != nil {
+		if errors.Is(err, errClosedEmployeeAgreement) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, "Не удалось изменить договор сотрудника", http.StatusInternalServerError)
 		return
 	}
