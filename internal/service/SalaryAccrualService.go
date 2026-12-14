@@ -3,6 +3,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"math/big"
 	"regexp"
 	"strings"
@@ -15,6 +16,50 @@ import (
 )
 
 const maxSalaryKopecks int64 = 9007199254740991 // точное целое также в JavaScript
+
+// Ставка и зависимые суммы меняются вместе. У действующего черновика сохраняем сумму выплаты.
+func UpdateSalaryShiftRate(db *gorm.DB, agreement, month, employee uint, text, revision string) error {
+	rate, err := salaryPaymentAmount(text)
+	if err != nil {
+		return err
+	}
+	salaryApprovalMutex.Lock()
+	defer salaryApprovalMutex.Unlock()
+	return db.Transaction(func(tx *gorm.DB) error {
+		before, err := employeeSalaryCalculation(tx, agreement, month, true)
+		if err != nil {
+			return err
+		}
+		for _, row := range before.Accruals {
+			if row.EmployeeCardID != employee {
+				continue
+			}
+			if row.Approved || revision == "" || row.Revision != revision {
+				return ErrSalaryApprovalConflict
+			}
+			path := fmt.Sprintf(`$."%d"`, employee)
+			value := fmt.Sprintf("%d.%02d", rate/100, rate%100)
+			if err := tx.Model(&models.TimeSheetMonth{}).Where("id = ? AND agreement_id = ?", month, agreement).
+				UpdateColumn("employee_shift_rates", gorm.Expr("json_set(coalesce(nullif(employee_shift_rates,'null'),'{}'), ?, ?)", path, value)).Error; err != nil {
+				return err
+			}
+			after, err := calculateSalaryApproval(tx, agreement, month, true)
+			if err != nil {
+				return err
+			}
+			if row.HasDraft {
+				for _, updated := range after.Accruals {
+					if updated.EmployeeCardID == employee {
+						return tx.Model(&models.SalaryPaymentDraft{}).Where("agreement_id=? AND time_sheet_month_id=? AND employee_card_id=?", agreement, month, employee).
+							Update("revision", salaryRowRevision(updated)).Error
+					}
+				}
+			}
+			return nil
+		}
+		return gorm.ErrRecordNotFound
+	})
+}
 
 var salaryDecimalPattern = regexp.MustCompile(`^[0-9]+(?:\.[0-9]{1,2})?$`)
 var ErrSalaryAmountOverflow = errors.New("сумма начисления слишком велика")
@@ -142,6 +187,9 @@ func salaryRowsForMonth(month models.TimeSheetMonth) ([]models.SalaryAccrual, er
 			hours = new(big.Rat)
 		}
 		rate := salaryRateKopecks(employee.SalaryRate)
+		if monthly, ok := month.EmployeeShiftRates[employee.ID]; ok {
+			rate = salaryRateKopecks(monthly)
+		}
 		amount, err := salaryAmountKopecks(hours, rate, month.ShiftHours)
 		if err != nil {
 			return nil, err

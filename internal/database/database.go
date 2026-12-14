@@ -107,6 +107,9 @@ BEGIN SELECT RAISE(ABORT,'duplicate_timesheet_period'); END;`).Error; err != nil
 	if err := MigrateAgreementOffice(DB); err != nil {
 		panic(err)
 	}
+	if err := migrateEmployeeShiftRates(DB); err != nil {
+		panic(err)
+	}
 	// новый код chat: однократное открытие существующих договоров.
 	if err := access.Migrate(DB); err != nil {
 		panic(err)

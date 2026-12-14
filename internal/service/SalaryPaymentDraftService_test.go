@@ -36,6 +36,29 @@ func salaryRow(t *testing.T, s SalaryDebtSummary, id uint) SalaryAccrualWithDebt
 func employeeSelection(r SalaryAccrualWithDebts, approved bool, amount string) SalaryEmployeeSelection {
 	return SalaryEmployeeSelection{EmployeeCardID: r.EmployeeCardID, Approved: approved, ApprovalID: r.ApprovalID, Revision: r.Revision, Amount: amount}
 }
+func TestMonthlyShiftRateKeepsDraft(t *testing.T) {
+	db, agreement, month, employee, _ := employeeApprovalFixture(t)
+	result, err := GetSalaryCalculation(db, agreement.ID, month.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := salaryRow(t, result, employee.ID)
+	_, err = SaveSalaryPaymentDraft(db, agreement.ID, month.ID, SalaryPaymentDraftInput{EmployeeCardID: employee.ID, Revision: row.Revision, Amount: "5100"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateSalaryShiftRate(db, agreement.ID, month.ID, employee.ID, "4200,50", row.Revision); err != nil {
+		t.Fatal(err)
+	}
+	result, err = GetSalaryCalculation(db, agreement.ID, month.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row = salaryRow(t, result, employee.ID)
+	if row.SalaryRateKopecks != 420050 || !row.HasDraft || row.PaymentKopecks != 510000 {
+		t.Fatalf("unexpected updated accrual: %+v", row)
+	}
+}
 func TestPaymentDraftPersistenceResetAndIsolation(t *testing.T) {
 	db, a, m, e, other := employeeApprovalFixture(t)
 	s, err := GetSalaryCalculation(db, a.ID, m.ID, true)

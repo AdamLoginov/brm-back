@@ -96,6 +96,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/employee-options", middleware.AuthMiddleware(handlers.EmployeeOptionsHandler))
 	mux.HandleFunc("GET /api/employeecards", middleware.AuthMiddleware(handlers.GetAllEmployeeCardHandler))
 	mux.HandleFunc("GET /api/employeescard/{id}/detail", middleware.AuthMiddleware(handlers.GetEmployeeCardDetailHandler))
+	mux.HandleFunc("GET /api/employeescard/{id}/shift-rates", middleware.AuthMiddleware(handlers.EmployeeShiftRateHistory))
 	mux.HandleFunc("GET /api/employeescard/{id}/statistics", middleware.AuthMiddleware(handlers.EmployeeStatisticsHandler)) // новый код chat: статистика за год
 	mux.HandleFunc("GET /api/employeescard/document/{id}/detail", middleware.AuthMiddleware(handlers.GetEmployeeCardDocumentDetailHandler))
 	mux.HandleFunc("GET /api/employeescard/document/category", middleware.AuthMiddleware(handlers.GetAllCategoryEmployeeDocumentHandler))
@@ -178,6 +179,7 @@ func NewRouter() http.Handler {
 	// --------- новый код chat: просмотр и пересчёт начислений выбранного табеля
 	mux.HandleFunc("GET /api/agreements/{id}/timesheetmonth/{monthId}/accruals", middleware.AuthMiddleware(handlers.GetSalaryAccrualHandler))
 	mux.HandleFunc("POST /api/agreements/{id}/timesheetmonth/{monthId}/accruals/calculate", middleware.AuthMiddleware(handlers.CalculateSalaryAccrualHandler))
+	mux.HandleFunc("PUT /api/agreements/{id}/timesheetmonth/{monthId}/accruals/rate", middleware.AuthMiddleware(handlers.UpdateSalaryShiftRate))
 	// --------- новый код chat: маршруты авансов договора
 	mux.HandleFunc("GET /api/agreements/{id}/advances", middleware.AuthMiddleware(handlers.SalaryAdvanceHandler))
 	// --------- новый код chat: алименты сотрудника, договор задаёт только область просмотра

@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"project/internal/database"
 
@@ -15,6 +16,22 @@ func GetSalaryAccrualHandler(w http.ResponseWriter, r *http.Request) {
 
 func CalculateSalaryAccrualHandler(w http.ResponseWriter, r *http.Request) {
 	salaryAccrualResponse(w, r, true)
+}
+
+func UpdateSalaryShiftRate(w http.ResponseWriter, r *http.Request) {
+	agreement, e1 := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	month, e2 := strconv.ParseUint(r.PathValue("monthId"), 10, 32)
+	var input struct {
+		Employee uint   `json:"employee_card_id"`
+		Rate     string `json:"rate"`
+		Revision string `json:"revision"`
+	}
+	if e1 != nil || e2 != nil || json.NewDecoder(r.Body).Decode(&input) != nil || input.Employee == 0 {
+		http.Error(w, "Некорректные данные ставки", http.StatusBadRequest)
+		return
+	}
+	err := service.UpdateSalaryShiftRate(database.ForRequest(r), uint(agreement), uint(month), input.Employee, input.Rate, input.Revision)
+	salaryApprovalResponse(w, nil, err)
 }
 
 func salaryAccrualResponse(w http.ResponseWriter, r *http.Request, calculate bool) {
