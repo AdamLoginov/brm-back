@@ -364,12 +364,10 @@ func ApplySalaryEmployeeApprovals(db *gorm.DB, agreementID, monthID uint, input 
 				if _, err = salaryPaymentAmount(v.Amount); err != nil {
 					return err
 				}
-				date, e := time.Parse("2006-01-02", input.Date)
-				if e != nil || date.Year() < 1 {
-					return ErrSalaryApprovalInput
-				}
 			}
 		}
+		// Для всей группы фиксируем один день согласования по московскому времени.
+		approvalDate := time.Now().In(time.FixedZone("Москва", 3*60*60)).Format("2006-01-02")
 		if err = splitLegacySalaryApproval(tx, agreementID, monthID); err != nil {
 			return err
 		}
@@ -390,7 +388,7 @@ func ApplySalaryEmployeeApprovals(db *gorm.DB, agreementID, monthID uint, input 
 			} else {
 				var approval SalaryApprovalInput
 				approval.ActorID, approval.GroupKey = input.ActorID, input.RequestKey // новый код chat: общий автор и группа операции
-				approval.Date = input.Date
+				approval.Date = approvalDate
 				approval.RequestKey = fmt.Sprintf("%s-%d", input.RequestKey, v.EmployeeCardID)
 				approval.Revision = r.Revision
 				approval.Payments = append(approval.Payments, struct {
