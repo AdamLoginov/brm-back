@@ -52,7 +52,7 @@ type LabelEdit struct {
 
 // новый код chat: суммы по местам применения для взвешенного среднего.
 type LabelPlace struct {
-	Year, Month, Entries, KnownHours int
+	Year, Month, Entries, Excluded, KnownHours int
 	LabelID, ShopID, BlockID, PositionID uint
 	Shop, Block, Position string
 	Hours, Volume int64
@@ -74,9 +74,9 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		SELECT t.label_id, s.workshop_id shop_id, w.name shop,
 			coalesce(p.block_id,t.block_id) block_id, b.name block,
 			t.position_id, p.number || ' · ' || p.name position,
-			k.year, k.month,
-			CASE WHEN NOT t.hours_not_specified THEN t.hours_hundredths END hours,
-			CASE WHEN t.report_unit=l.unit_id THEN coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) END volume
+			k.year, k.month, t.accounted,
+			CASE WHEN NOT t.accounted AND NOT t.hours_not_specified THEN t.hours_hundredths END hours,
+			CASE WHEN NOT t.accounted AND t.report_unit=l.unit_id THEN coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) END volume
 		FROM work_order_tasks t JOIN work_labels l ON l.id=t.label_id
 		JOIN work_order_shifts s ON s.id=t.shift_id
 		JOIN work_order_days d ON d.id=s.day_id
@@ -84,9 +84,11 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		JOIN agreement_workshops w ON w.id=s.workshop_id
 		LEFT JOIN agreement_work_positions p ON p.id=t.position_id
 		LEFT JOIN agreement_work_blocks b ON b.id=coalesce(p.block_id,t.block_id)
-		WHERE l.agreement_id=? AND s.agreement_id=? AND NOT t.accounted)
+		WHERE l.agreement_id=? AND s.agreement_id=?)
 		SELECT label_id,shop_id,shop,block_id,block,position_id,position,year,month,
-			count(*) entries, count(hours) known_hours, coalesce(sum(hours),0) hours, coalesce(sum(volume),0) volume
+			-- Каждая строка книги считается один раз, включая неучтённые работы.
+			count(*) entries, sum(CASE WHEN accounted THEN 1 ELSE 0 END) excluded,
+			count(hours) known_hours, coalesce(sum(hours),0) hours, coalesce(sum(volume),0) volume
 		FROM usage GROUP BY label_id,shop_id,block_id,position_id,year,month
 		ORDER BY shop,block,position,label_id,shop_id,block_id,position_id,year DESC,month DESC`, agreement, agreement).Scan(&places).Error
 	if err != nil {

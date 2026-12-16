@@ -43,7 +43,7 @@ func TestWorkLabelsMonthly(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	for i, p := range list[0].Places {
-		if p.Year != 2003 || p.Month != 12-i || p.Entries != 2 || p.KnownHours != 2 || p.Volume != 12000 || p.Hours != int64(p.Month)*200 {
+		if p.Year != 2003 || p.Month != 12-i || p.Entries != 3 || p.Excluded != 1 || p.KnownHours != 2 || p.Volume != 12000 || p.Hours != int64(p.Month)*200 {
 			t.Fatal(p)
 		}
 	}
