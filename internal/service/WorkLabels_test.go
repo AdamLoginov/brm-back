@@ -31,7 +31,7 @@ func TestWorkLabelsMonthly(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := 0; i < 3; i++ {
-			task := models.WorkOrderTask{ShiftID: shift.ID, PositionID: f.position.ID, LabelID: label.ID, ReportUnit: f.unit.ID,
+			task := models.WorkOrderTask{Name: fmt.Sprintf("Люк %d",month), ShiftID: shift.ID, PositionID: f.position.ID, LabelID: label.ID, ReportUnit: f.unit.ID,
 				QuantityHundredths: 600, HoursHundredths: int64(month)*100, Accounted: i == 2}
 			if err := f.db.Create(&task).Error; err != nil {
 				t.Fatal(err)
@@ -43,6 +43,9 @@ func TestWorkLabelsMonthly(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	for i, p := range list[0].Places {
+		if len(p.SourceNames) != 1 || p.SourceNames[0] != fmt.Sprintf("Люк %d", p.Month) {
+			t.Fatal(p.SourceNames)
+		}
 		if p.Year != 2003 || p.Month != 12-i || p.Entries != 3 || p.Excluded != 1 || p.KnownHours != 2 || p.Volume != 12000 || p.Hours != int64(p.Month)*200 {
 			t.Fatal(p)
 		}

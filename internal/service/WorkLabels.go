@@ -52,6 +52,7 @@ type LabelEdit struct {
 
 // новый код chat: суммы по местам применения для взвешенного среднего.
 type LabelPlace struct {
+	SourceNames []string `gorm:"serializer:json" json:",omitempty"`
 	Year, Month, Entries, Excluded, KnownHours int
 	LabelID, ShopID, BlockID, PositionID uint
 	Shop, Block, Position string
@@ -74,7 +75,7 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		SELECT t.label_id, s.workshop_id shop_id, w.name shop,
 			coalesce(p.block_id,t.block_id) block_id, b.name block,
 			t.position_id, p.number || ' · ' || p.name position,
-			k.year, k.month, t.accounted,
+			k.year, k.month, t.accounted, t.name source_name,
 			CASE WHEN NOT t.accounted AND NOT t.hours_not_specified THEN t.hours_hundredths END hours,
 			CASE WHEN NOT t.accounted AND t.report_unit=l.unit_id THEN coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) END volume
 		FROM work_order_tasks t JOIN work_labels l ON l.id=t.label_id
@@ -86,6 +87,8 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		LEFT JOIN agreement_work_blocks b ON b.id=coalesce(p.block_id,t.block_id)
 		WHERE l.agreement_id=? AND s.agreement_id=?)
 		SELECT label_id,shop_id,shop,block_id,block,position_id,position,year,month,
+			-- Исходные названия остаются привязаны к месту и месяцу книги.
+			json_group_array(DISTINCT source_name) source_names,
 			-- Каждая строка книги считается один раз, включая неучтённые работы.
 			count(*) entries, sum(CASE WHEN accounted THEN 1 ELSE 0 END) excluded,
 			count(hours) known_hours, coalesce(sum(hours),0) hours, coalesce(sum(volume),0) volume
