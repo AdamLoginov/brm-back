@@ -190,7 +190,7 @@ type StatementBatchResult struct {
 func CreateBookStatements(db *gorm.DB, agreement, bookID, firstNumber uint) (StatementBatchResult, error) {
 	result := StatementBatchResult{}
 	err := WorkTransaction(db, agreement, func(tx *gorm.DB) error {
-		book, err := LoadWorkBook(tx, agreement, bookID)
+		book, err := loadReportBook(tx, agreement, bookID)
 		if err != nil {
 			return err
 		}

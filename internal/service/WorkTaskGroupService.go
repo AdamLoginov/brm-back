@@ -17,6 +17,7 @@ type WorkTaskGroupRow struct {
 	Material *int64 `json:"material_quantity"` // новый код chat: целевой расход на работу
 }
 type WorkTaskGroupInput struct {
+	LabelID uint `json:"label_id"`
 	Rows   []WorkTaskGroupRow `json:"rows"`
 	Name   *string            `json:"name"`
 	UnitID *uint              `json:"unit_id"`
@@ -82,6 +83,19 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 			}
 		}
 		versions := map[uint]int64{}
+		// В объединённой работе меняем общее название без перезаписи текста смены.
+		if input.LabelID != 0 && (input.Name != nil || input.UnitID != nil) {
+			if input.Name == nil || input.UnitID == nil {
+				return errors.New("Передайте наименование и единицу общей работы")
+			}
+			label, err := models.LabelFor(tx, agreement, *input.Name, *input.UnitID)
+			if err != nil {
+				return err
+			}
+			delete(updates, "name")
+			delete(updates, "unit_id")
+			updates["label_id"], updates["report_name"], updates["report_unit"] = label.ID, label.Name, label.UnitID
+		}
 		seen := map[uint]bool{}
 		hasChanges := false
 		for _, row := range input.Rows {
@@ -89,6 +103,12 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 				return errors.New("Некорректный список работ")
 			}
 			seen[row.ID] = true
+			var source models.WorkOrderTask
+			if input.LabelID != 0 {
+				if err := tx.Where("id = ? AND shift_id = ? AND label_id = ? AND NOT accounted", row.ID, row.ShiftID, input.LabelID).First(&source).Error; err != nil {
+					return errors.New("Состав группы изменился. Обновите страницу")
+				}
+			}
 			if v, ok := versions[row.ShiftID]; ok {
 				if v != row.Version {
 					return errors.New("Несовпадение версий смены")
@@ -120,7 +140,11 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 				if *row.Quantity < 0 || *row.Quantity >= 1e12 {
 					return errors.New("Недопустимый объём")
 				}
-				fields["quantity_thousandths"], fields["quantity_hundredths"] = *row.Quantity, *row.Quantity/10
+				if input.LabelID != 0 && source.ReportVolume != nil {
+					fields["report_volume"] = *row.Quantity
+				} else {
+					fields["quantity_thousandths"], fields["quantity_hundredths"] = *row.Quantity, *row.Quantity/10
+				}
 			}
 			if row.Hours != nil {
 				if *row.Hours%50 != 0 { // новый код chat: шаг группового распределения — полчаса

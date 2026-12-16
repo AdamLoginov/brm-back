@@ -50,7 +50,7 @@ func (src *statementSources) status(tx *gorm.DB, doc *models.WorkStatementDocume
 	book, loaded := src.books[doc.BookID]
 	if !loaded {
 		var err error
-		book, err = LoadWorkBook(tx, doc.AgreementID, doc.BookID)
+		book, err = loadReportBook(tx, doc.AgreementID, doc.BookID)
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", err
 		}

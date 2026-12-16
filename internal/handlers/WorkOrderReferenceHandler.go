@@ -172,6 +172,14 @@ func WorkOrderReferenceHandler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if remove {
+				if tx.Migrator().HasTable(&models.WorkLabel{}) {
+					if err := used(&models.WorkLabel{}, "unit_id = ?", id); err != nil {
+						return err
+					}
+				}
+				if err := used(&models.WorkOrderTask{}, "report_unit = ?", id); err != nil {
+					return err
+				}
 				if err := used(&models.WorkOrderTask{}, "unit_id = ?", id); err != nil {
 					return err
 				}

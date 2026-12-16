@@ -1,0 +1,125 @@
+package service
+
+import (
+	"testing"
+
+	"project/internal/models"
+)
+
+// новый код chat: перенос, возврат, ручной объём и неизменность источника.
+func TestWorkLabels(t *testing.T) {
+	f := newWorkFixture(t)
+	in := f.input()
+	in.Tasks[0].Materials = nil
+	in.Tasks = append(in.Tasks, in.Tasks[0])
+	in.Tasks[1].Name = "Другая запись"
+	if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&f.book).Update("year", 2001).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := models.InitWorkLabels(f.db); err != nil {
+		t.Fatal(err)
+	}
+	list, err := WorkLabels(f.db, f.a.ID)
+	if err != nil || len(list) != 2 || list[0].Positions == "" {
+		t.Fatal(list, err)
+	}
+	if len(list[0].Places) != 1 || list[0].Places[0].Hours != 1200 || list[0].Places[0].Volume != 2500 || list[0].Places[0].PositionID != f.position.ID {
+		t.Fatal(list[0].Places)
+	}
+	read := func() []WorkTaskDetail {
+		book, err := loadReportBook(f.db, f.a.ID, f.book.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return book.Shifts[0].Tasks
+	}
+	tasks := read()
+	if len(tasks) != 2 {
+		t.Fatal(tasks)
+	}
+	ids := []uint{tasks[0].ID, tasks[1].ID}
+	edit := LabelEdit{BookID: f.book.ID, Tasks: ids, Detach: true}
+	if err := SaveWorkLabel(f.db, f.a.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.InitWorkLabels(f.db); err != nil || len(read()) != 0 {
+		t.Fatal("повторная миграция", err)
+	}
+	optional := LabelEdit{BookID: f.book.ID, Tasks: ids, Name: "Без единицы и объёма"}
+	if err := SaveWorkLabel(f.db, f.a.ID, optional); err != nil {
+		t.Fatal(err)
+	}
+	if rows := read(); len(rows) != 2 || rows[0].UnitID != 0 || workQuantityThousandths(rows[0].WorkOrderTask) != 0 || rows[0].HoursHundredths != 1200 {
+		t.Fatal(rows)
+	}
+	if err := SaveWorkLabel(f.db, f.a.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	volume := int64(12345)
+	edit = LabelEdit{BookID: f.book.ID, Tasks: ids, Name: "Общая работа", Volume: &volume}
+	if SaveWorkLabel(f.db, f.a.ID+1, edit) == nil {
+		t.Fatal("чужой договор")
+	}
+	if err := SaveWorkLabel(f.db, f.a.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	tasks = read()
+	if tasks[0].Name != edit.Name || tasks[1].Name != edit.Name || *tasks[0].QuantityThousandths+*tasks[1].QuantityThousandths != volume {
+		t.Fatal(tasks)
+	}
+	raw, err := LoadWorkBook(f.db, f.a.ID, f.book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shift := raw.Shifts[0]
+	name, unit := "Новая общая работа", f.unit.ID
+	group := WorkTaskGroupInput{LabelID: tasks[0].LabelID, Name: &name, UnitID: &unit}
+	for _, id := range ids {
+		group.Rows = append(group.Rows, WorkTaskGroupRow{ID:id, ShiftID:shift.ID, Version:shift.Version})
+	}
+	if err := UpdateWorkTaskGroup(f.db, f.a.ID, f.book.ID, group); err != nil {
+		t.Fatal(err)
+	}
+	if renamed := read(); renamed[0].Name != name || renamed[1].UnitID != unit {
+		t.Fatal(renamed)
+	}
+	first := read()[0]
+	if first.ReportGroup == "" || first.ReportGroup != read()[1].ReportGroup {
+		t.Fatal("Потеряна связь записей")
+	}
+	if err := SaveWorkLabel(f.db, f.a.ID, LabelEdit{BookID: f.book.ID, Tasks: ids[1:], Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	second := LabelEdit{BookID: f.book.ID, Tasks: ids[1:], Name: name, UnitID: unit}
+	if err := SaveWorkLabel(f.db, f.a.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	if read()[1].ReportGroup == first.ReportGroup {
+		t.Fatal("Совпадение названий объединило разные работы")
+	}
+	attach := LabelEdit{BookID: f.book.ID, Tasks: ids[1:], TargetTaskID: first.ID, TargetGroup: first.ReportGroup}
+	if SaveWorkLabel(f.db, f.a.ID, attach) == nil {
+		t.Fatal("Допущено повторное распределение")
+	}
+	if err := SaveWorkLabel(f.db, f.a.ID, LabelEdit{BookID: f.book.ID, Tasks: ids[1:], Detach: true}); err != nil {
+		t.Fatal(err)
+	}
+	stale := attach
+	stale.TargetGroup = "другая группа"
+	if SaveWorkLabel(f.db, f.a.ID, stale) == nil {
+		t.Fatal("Не проверена группа назначения")
+	}
+	if err := SaveWorkLabel(f.db, f.a.ID, attach); err != nil {
+		t.Fatal(err)
+	}
+	if joined := read(); len(joined) != 2 || joined[1].ReportGroup != first.ReportGroup || joined[1].Name != name || workQuantityThousandths(joined[1].WorkOrderTask) != 2500 {
+		t.Fatal(joined)
+	}
+	raw, err = LoadWorkBook(f.db, f.a.ID, f.book.ID)
+	if err != nil || raw.Shifts[0].Tasks[1].Name != in.Tasks[1].Name {
+		t.Fatal("изменился исходный текст", err)
+	}
+}

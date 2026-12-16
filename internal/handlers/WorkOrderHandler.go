@@ -10,6 +10,33 @@ import (
 )
 
 // новый код chat: сохранение всей выбранной группы одной операцией
+// новый код chat: перечень и привязка исходных работ.
+func WorkLabelsHandler(w http.ResponseWriter, r *http.Request) {
+	agreement := workAgreement(w, r)
+	if agreement == 0 {
+		return
+	}
+	db := database.ForRequest(r)
+	if r.Method == http.MethodGet {
+		rows, err := service.WorkLabels(db, agreement)
+		if err != nil {
+			workError(w, err)
+			return
+		}
+		workJSON(w, rows)
+		return
+	}
+	var edit service.LabelEdit
+	if !workDecode(w, r, &edit) {
+		return
+	}
+	if err := service.SaveWorkLabel(db, agreement, edit); err != nil {
+		workError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func WorkTaskGroupHandler(w http.ResponseWriter, r *http.Request) {
 	agreement := workAgreement(w, r)
 	if agreement == 0 {

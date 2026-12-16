@@ -201,7 +201,12 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 			switch section {
 			case "work-orders":
 				section = "work-orders"
-				if strings.Contains(path, "/acts") || strings.Contains(path, "/transfers") || strings.Contains(path, "/statement-documents") {
+				if strings.HasSuffix(path, "/labels") {
+					if !s.Any(a, "work-orders", "work-positions") {
+						return denied
+					}
+					section = ""
+				} else if strings.Contains(path, "/acts") || strings.Contains(path, "/transfers") || strings.Contains(path, "/statement-documents") {
 					section = "documents"
 				} else if strings.Contains(path, "/timesheet/") {
 					section = "work-timesheet"

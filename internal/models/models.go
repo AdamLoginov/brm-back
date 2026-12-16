@@ -83,7 +83,21 @@ type WorkOrderEmployee struct {
 	EmployeeName    string `json:"employee_name"`
 	HoursHundredths int64  `json:"hours_hundredths"`
 }
+// новый код chat: справочник договора и независимый снимок названия в книге.
+type WorkLabel struct {
+	ID uint
+	AgreementID uint `gorm:"uniqueIndex:label_key"`
+	Key string `gorm:"uniqueIndex:label_key" json:"-"`
+	Name string
+	UnitID uint `gorm:"uniqueIndex:label_key"`
+}
+
 type WorkOrderTask struct {
+	LabelID uint `gorm:"index;default:0" json:"label_id"`
+	ReportGroup string `json:"report_group"` // Объединение записей независимо от названия в перечне.
+	ReportName string `json:"report_name"`
+	ReportUnit uint `json:"report_unit"`
+	ReportVolume *int64 `json:"report_volume"`
 	Accounted           bool   `gorm:"not null;default:false" json:"accounted"` // новый код chat: работа учтена отдельно
 	ID                  uint   `gorm:"primaryKey" json:"ID"`
 	ShiftID             uint   `gorm:"index" json:"shift_id"`

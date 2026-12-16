@@ -37,7 +37,7 @@ func buildWorkOrderStatement(db *gorm.DB, agreementID, bookID, positionID, block
 	var materials []models.WarehouseMaterial // новый код chat: справочник материалов для строк ведомости
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		book, err = LoadWorkBook(tx, agreementID, bookID)
+		book, err = loadReportBook(tx, agreementID, bookID)
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ func BuildAllWorkOrderPositionStatements(db *gorm.DB, agreementID, bookID uint) 
 	var units []models.MeasurementUnit
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		book, err = LoadWorkBook(tx, agreementID, bookID)
+		book, err = loadReportBook(tx, agreementID, bookID)
 		if err != nil {
 			return err
 		}

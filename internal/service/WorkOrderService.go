@@ -61,6 +61,7 @@ type WorkMaterialInput struct {
 	Quantity   string `json:"quantity"`
 }
 type WorkTaskInput struct {
+	SourceID uint `json:"source_id"`
 	Accounted  bool                `json:"accounted"` // новый код chat
 	BlockID    uint                `json:"block_id"`  // новый код chat: самостоятельный необязательный блок
 	PositionID uint                `json:"position_id"`
@@ -265,7 +266,15 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 			employees = append(employees, models.WorkOrderEmployee{EmployeeCardID: e.EmployeeCardID, EmployeeName: name, HoursHundredths: hours})
 		}
 		// Сначала удаляем старые строки внутри транзакции: они возвращают материалы в доступный остаток.
+		originals := map[uint]models.WorkOrderTask{}
 		if shiftID != 0 {
+			var old []models.WorkOrderTask
+			if err := tx.Where("shift_id = ?", shiftID).Find(&old).Error; err != nil {
+				return err
+			}
+			for _, t := range old {
+				originals[t.ID] = t
+			}
 			if err := clearWorkShift(tx, shiftID); err != nil {
 				return err
 			}
@@ -288,7 +297,16 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 		}
 		var taskHours int64
 		for _, inputTask := range input.Tasks {
+			old, exists := originals[inputTask.SourceID]
+			if inputTask.SourceID != 0 && !exists {
+				return errors.New("Обновите данные смены")
+			}
+			delete(originals, inputTask.SourceID)
 			task, err := saveWorkTask(tx, agreementID, shift, 0, inputTask)
+			if err == nil && old.LabelID != 0 {
+				err = tx.Model(&task).Updates(map[string]any{"label_id": old.LabelID, "report_name": old.ReportName, "report_group": old.ReportGroup,
+					"report_unit": old.ReportUnit, "report_volume": old.ReportVolume}).Error
+			}
 			if err != nil {
 				return err
 			}
@@ -380,6 +398,14 @@ func saveWorkTask(tx *gorm.DB, agreementID uint, shift models.WorkOrderShift, ta
 	}
 	task := models.WorkOrderTask{Accounted: inputTask.Accounted, ShiftID: shift.ID, BlockID: blockID, PositionID: inputTask.PositionID, Name: name, UnitID: inputTask.UnitID, QuantityHundredths: quantity / 10, QuantityThousandths: &quantity, HoursHundredths: hours, HoursNotSpecified: hoursNotSpecified} // новый код chat
 	task.ID = taskID                                                                                                                                                                                                                                                                                           // новый код chat: сохраняем ID при изменении отдельной работы
+	if taskID != 0 {
+		var old models.WorkOrderTask
+		if err := tx.First(&old, taskID).Error; err != nil {
+			return task, err
+		}
+		task.ReportGroup = old.ReportGroup
+		task.LabelID, task.ReportName, task.ReportUnit, task.ReportVolume = old.LabelID, old.ReportName, old.ReportUnit, old.ReportVolume
+	}
 	if err := tx.Save(&task).Error; err != nil {
 		return models.WorkOrderTask{}, err
 	}

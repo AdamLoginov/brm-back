@@ -91,6 +91,9 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		state, err = loadWorkExcelState(tx, agreementID, bookID)
+		if err == nil {
+			projectReportTasks(tx, &state.Book)
+		}
 		return err
 	})
 	if err != nil {
