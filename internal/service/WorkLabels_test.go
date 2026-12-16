@@ -167,4 +167,29 @@ func TestWorkLabels(t *testing.T) {
 	if err != nil || raw.Shifts[0].Tasks[1].Name != in.Tasks[1].Name {
 		t.Fatal("изменился исходный текст", err)
 	}
+	// Изменение общего объёма не должно переписывать исходные записи.
+	newTotal := int64(9001)
+	group.LabelID = first.LabelID
+	group.Report = &WorkGroupReport{Group: first.ReportGroup, Volume: &newTotal}
+	for i := range group.Rows {
+		group.Rows[i].Version = raw.Shifts[0].Version
+	}
+	name = "Исправленная работа"
+	if err := UpdateWorkTaskGroup(f.db, f.a.ID, f.book.ID, group); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if after[0].Name != name || workQuantityThousandths(after[0].WorkOrderTask) != 4501 || workQuantityThousandths(after[1].WorkOrderTask) != 4500 {
+		t.Fatal(after)
+	}
+	original, err := LoadWorkBook(f.db, f.a.ID, f.book.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, task := range original.Shifts[0].Tasks {
+		before := raw.Shifts[0].Tasks[i]
+		if task.Name != before.Name || task.ReportGroup != first.ReportGroup || workQuantityThousandths(task.WorkOrderTask) != workQuantityThousandths(before.WorkOrderTask) {
+			t.Fatal(task)
+		}
+	}
 }

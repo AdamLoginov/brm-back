@@ -17,6 +17,8 @@ type WorkTaskGroupRow struct {
 	Material *int64 `json:"material_quantity"` // новый код chat: целевой расход на работу
 }
 type WorkTaskGroupInput struct {
+	// Редактор общей работы меняет только снимок для ведомости.
+	Report *WorkGroupReport `json:"report"`
 	LabelID uint `json:"label_id"`
 	Rows   []WorkTaskGroupRow `json:"rows"`
 	Name   *string            `json:"name"`
@@ -26,6 +28,12 @@ type WorkTaskGroupInput struct {
 	MaterialID uint                   `json:"material_id"`
 	Accounted  *bool                  `json:"accounted"`
 }
+type WorkGroupReport struct {
+	Group     string `json:"group"`
+	Volume    *int64 `json:"volume"`
+	Automatic bool   `json:"automatic"`
+}
+
 type WorkTaskGroupLocation struct {
 	BlockID    uint `json:"block_id"`
 	PositionID uint `json:"position_id"`
@@ -33,6 +41,14 @@ type WorkTaskGroupLocation struct {
 
 func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupInput) error {
 	updates := map[string]any{}
+	if report := input.Report; report != nil {
+		if input.LabelID == 0 || input.Name == nil || input.UnitID == nil {
+			return errors.New("Укажите общую работу и единицу измерения")
+		}
+		if report.Volume != nil && (*report.Volume < 0 || *report.Volume >= 1e12 || report.Automatic) {
+			return errors.New("Проверьте объём общей работы")
+		}
+	}
 	if input.Accounted != nil {
 		updates["accounted"] = *input.Accounted
 	}
@@ -98,7 +114,7 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 		}
 		seen := map[uint]bool{}
 		hasChanges := false
-		for _, row := range input.Rows {
+		for i, row := range input.Rows {
 			if row.ID == 0 || seen[row.ID] {
 				return errors.New("Некорректный список работ")
 			}
@@ -135,6 +151,25 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 			fields := make(map[string]any, len(updates)+4)
 			for key, value := range updates {
 				fields[key] = value
+			}
+			if report := input.Report; report != nil {
+				if source.ReportGroup != report.Group || row.Quantity != nil {
+					return errors.New("Состав группы изменился. Обновите страницу")
+				}
+				// При простом переименовании сохраняем прежние объёмы каждой даты.
+				if report.Volume != nil {
+					n := int64(len(input.Rows))
+					part := *report.Volume / n
+					if int64(i) < *report.Volume%n {
+						part++
+					}
+					fields["report_volume"] = part
+				} else if report.Automatic || source.ReportUnit != *input.UnitID {
+					fields["report_volume"] = nil
+					if source.UnitID != *input.UnitID {
+						fields["report_volume"] = 0
+					}
+				}
 			}
 			if row.Quantity != nil {
 				if *row.Quantity < 0 || *row.Quantity >= 1e12 {
