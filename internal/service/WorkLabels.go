@@ -52,6 +52,7 @@ type LabelEdit struct {
 
 // новый код chat: суммы по местам применения для взвешенного среднего.
 type LabelPlace struct {
+	Year, Month, Entries, KnownHours int
 	LabelID, ShopID, BlockID, PositionID uint
 	Shop, Block, Position string
 	Hours, Volume int64
@@ -73,19 +74,21 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		SELECT t.label_id, s.workshop_id shop_id, w.name shop,
 			coalesce(p.block_id,t.block_id) block_id, b.name block,
 			t.position_id, p.number || ' · ' || p.name position,
-			t.hours_hundredths hours,
-			coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) volume,
-			NOT t.hours_not_specified AND t.report_unit=l.unit_id valid
+			k.year, k.month,
+			CASE WHEN NOT t.hours_not_specified THEN t.hours_hundredths END hours,
+			CASE WHEN t.report_unit=l.unit_id THEN coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) END volume
 		FROM work_order_tasks t JOIN work_labels l ON l.id=t.label_id
 		JOIN work_order_shifts s ON s.id=t.shift_id
+		JOIN work_order_days d ON d.id=s.day_id
+		JOIN work_order_books k ON k.id=d.book_id AND k.agreement_id=l.agreement_id
 		JOIN agreement_workshops w ON w.id=s.workshop_id
 		LEFT JOIN agreement_work_positions p ON p.id=t.position_id
 		LEFT JOIN agreement_work_blocks b ON b.id=coalesce(p.block_id,t.block_id)
 		WHERE l.agreement_id=? AND s.agreement_id=? AND NOT t.accounted)
-		SELECT label_id,shop_id,shop,block_id,block,position_id,position,
-			sum(CASE WHEN valid AND volume>0 THEN hours ELSE 0 END) hours,
-			sum(CASE WHEN valid AND volume>0 THEN volume ELSE 0 END) volume
-		FROM usage GROUP BY label_id,shop_id,block_id,position_id ORDER BY shop,block,position`, agreement, agreement).Scan(&places).Error
+		SELECT label_id,shop_id,shop,block_id,block,position_id,position,year,month,
+			count(*) entries, count(hours) known_hours, coalesce(sum(hours),0) hours, coalesce(sum(volume),0) volume
+		FROM usage GROUP BY label_id,shop_id,block_id,position_id,year,month
+		ORDER BY shop,block,position,label_id,shop_id,block_id,position_id,year DESC,month DESC`, agreement, agreement).Scan(&places).Error
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +101,15 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 		if row == nil {
 			continue
 		}
+		// В списке мест одна позиция встречается один раз за все месяцы.
+		prev := row.Places
 		row.Places = append(row.Places, place)
+		if len(prev) > 0 {
+			last := prev[len(prev)-1]
+			if last.ShopID == place.ShopID && last.BlockID == place.BlockID && last.PositionID == place.PositionID {
+				continue
+			}
+		}
 		name := place.Position
 		if name == "" {
 			name = place.Block

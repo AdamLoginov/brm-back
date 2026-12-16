@@ -1,12 +1,54 @@
 package service
 
 import (
+	"fmt"
 	"testing"
 
 	"project/internal/models"
 )
 
 // новый код chat: перенос, возврат, ручной объём и неизменность источника.
+func TestWorkLabelsMonthly(t *testing.T) {
+	f := newWorkFixture(t)
+	if err := models.InitWorkLabels(f.db); err != nil {
+		t.Fatal(err)
+	}
+	label, err := models.LabelFor(f.db, f.a.ID, "Вскрытие люка", f.unit.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, month := range []int{11, 12} {
+		book := models.WorkOrderBook{AgreementID: f.a.ID, Year: 2003, Month: month}
+		if err := f.db.Create(&book).Error; err != nil {
+			t.Fatal(err)
+		}
+		day := models.WorkOrderDay{BookID: book.ID, Date: fmt.Sprintf("2003-%02d-01", month)}
+		if err := f.db.Create(&day).Error; err != nil {
+			t.Fatal(err)
+		}
+		shift := models.WorkOrderShift{DayID: day.ID, AgreementID: f.a.ID, WorkshopID: f.shop.ID, Number: 1}
+		if err := f.db.Create(&shift).Error; err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 3; i++ {
+			task := models.WorkOrderTask{ShiftID: shift.ID, PositionID: f.position.ID, LabelID: label.ID, ReportUnit: f.unit.ID,
+				QuantityHundredths: 600, HoursHundredths: int64(month)*100, Accounted: i == 2}
+			if err := f.db.Create(&task).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	list, err := WorkLabels(f.db, f.a.ID)
+	if err != nil || len(list) != 1 || len(list[0].Places) != 2 {
+		t.Fatal(list, err)
+	}
+	for i, p := range list[0].Places {
+		if p.Year != 2003 || p.Month != 12-i || p.Entries != 2 || p.KnownHours != 2 || p.Volume != 12000 || p.Hours != int64(p.Month)*200 {
+			t.Fatal(p)
+		}
+	}
+}
+
 func TestWorkLabels(t *testing.T) {
 	f := newWorkFixture(t)
 	in := f.input()
