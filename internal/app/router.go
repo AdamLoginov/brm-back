@@ -304,6 +304,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("POST /api/files/session", handlers.FileSessionHandler)
 	mux.HandleFunc("POST /api/files/logout", handlers.FileLogoutHandler)
 	mux.HandleFunc("GET /api/files/documents/{id}", middleware.FileAuthMiddleware(handlers.GetEmployeeCardDocumentDetailHandler))
+	mux.HandleFunc("GET /api/files/documents/employee/{id}/archive", middleware.FileAuthMiddleware(handlers.EmployeeDocumentsArchive))
 	mux.HandleFunc("GET /api/files/attachments/{id}", middleware.FileAuthMiddleware(handlers.DownloadAttachmenthandler))
 	// --------- конец нового кода chat
 	mux.HandleFunc("POST /api/login", handlers.LoginHandler)
