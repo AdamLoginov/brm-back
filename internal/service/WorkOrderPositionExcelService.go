@@ -15,6 +15,7 @@ import (
 )
 
 type positionExcelGroup struct {
+	entries         []string
 	name, unit      string
 	quantity, hours int64
 	hasHours        bool // новый код chat: явно введённые нулевые часы остаются числом
@@ -59,39 +60,39 @@ func positionExcelSheetName(name string, used map[string]bool) string {
 	}
 }
 
-func positionPeriodLabels(periods []PositionExcelPeriod, book WorkBookDetail) ([]string, error) {
-	// новый код chat: диапазон для последней колонки каждой строки работы
-	dateRange := func(from, to time.Time) string {
-		return from.Format("02.01.2006") + " — " + to.Format("02.01.2006")
-	}
+func validatePositionPeriods(periods []PositionExcelPeriod, book WorkBookDetail) error {
 	if len(periods) == 0 {
-		first := time.Date(book.Year, time.Month(book.Month), 1, 0, 0, 0, 0, time.UTC)
-		return []string{dateRange(first, first.AddDate(0, 1, -1))}, nil
+		return nil
 	}
 	if len(periods) != 2 {
-		return nil, fmt.Errorf("Укажите два периода")
+		return fmt.Errorf("Укажите два периода")
 	}
-	labels := make([]string, 2)
 	for i, p := range periods {
 		from, e1 := time.Parse(time.DateOnly, p.From)
 		to, e2 := time.Parse(time.DateOnly, p.To)
 		if e1 != nil || e2 != nil || from.After(to) || from.Year() != book.Year || int(from.Month()) != book.Month || to.Year() != book.Year || int(to.Month()) != book.Month {
-			return nil, fmt.Errorf("Период %d должен находиться в месяце книги. Проверьте даты начала и окончания", i+1)
+			return fmt.Errorf("Период %d должен находиться в месяце книги. Проверьте даты начала и окончания", i+1)
 		}
-		labels[i] = dateRange(from, to)
 	}
 	if periods[0].From <= periods[1].To && periods[1].From <= periods[0].To {
-		return nil, fmt.Errorf("Периоды не должны пересекаться")
+		return fmt.Errorf("Периоды не должны пересекаться")
 	}
-	return labels, nil
+	return nil
 }
 
 func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods ...PositionExcelPeriod) (*excelize.File, error) {
 	var state workExcelState
+	// В расшифровке сохраняем объём книги до подстановки общего объёма ведомости.
+	original := make(map[uint]int64)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		state, err = loadWorkExcelState(tx, agreementID, bookID)
 		if err == nil {
+			for _, shift := range state.Book.Shifts {
+				for _, task := range shift.Tasks {
+					original[task.ID] = workQuantityThousandths(task.WorkOrderTask)
+				}
+			}
 			projectReportTasks(tx, &state.Book)
 		}
 		return err
@@ -109,12 +110,17 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		}
 		return "№ " + id
 	}
-	periodLabels, err := positionPeriodLabels(periods, state.Book)
-	if err != nil {
+	if err := validatePositionPeriods(periods, state.Book); err != nil {
 		return nil, err
 	}
+	dates := map[uint]string{}
 	dayPeriod := map[uint]int{}
 	for _, d := range state.Book.Days {
+		date, err := time.Parse(time.DateOnly, d.Date)
+		if err != nil {
+			return nil, err
+		}
+		dates[d.ID] = date.Format("02.01")
 		for i, p := range periods {
 			if d.Date >= p.From && d.Date <= p.To {
 				dayPeriod[d.ID] = i
@@ -126,7 +132,14 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 	type blockPositions map[string]positionWorks
 	byBlock := map[uint]blockPositions{}    // новый код chat: группируем по ID, даже если названия блоков совпадают
 	byWorkshop := map[uint]blockPositions{} // новый код chat: работы без блока отдельно для каждого цеха смены
-	for _, shift := range state.Book.Shifts {
+	shifts := state.Book.Shifts
+	sort.SliceStable(shifts, func(i, j int) bool {
+		if shifts[i].DayID == shifts[j].DayID {
+			return shifts[i].Number < shifts[j].Number
+		}
+		return dates[shifts[i].DayID] < dates[shifts[j].DayID]
+	})
+	for _, shift := range shifts {
 		period, inRange := dayPeriod[shift.DayID]
 		if len(periods) > 0 && !inRange {
 			continue
@@ -155,7 +168,7 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 			key := fmt.Sprintf("%s\x00%d", strings.ToLower(strings.Join(strings.Fields(task.Name), " ")), task.UnitID)
 			groups := sections[position][key]
 			if groups == nil {
-				groups = make([]*positionExcelGroup, len(periodLabels))
+				groups = make([]*positionExcelGroup, max(1, len(periods)))
 				sections[position][key] = groups
 			}
 			group := groups[period]
@@ -164,6 +177,11 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 				groups[period] = group
 			}
 			group.quantity += workQuantityThousandths(task.WorkOrderTask) // новый код chat
+			amount := "—"
+			if q := original[task.ID]; q != 0 {
+				amount = strings.Replace(strings.TrimRight(strings.TrimRight(workDecimal(q, 3), "0"), "."), ".", ",", 1)
+			}
+			group.entries = append(group.entries, fmt.Sprintf("%s с%d-%s", dates[shift.DayID], shift.Number, amount))
 			if !task.HoursNotSpecified {
 				group.hours += task.HoursHundredths
 				group.hasHours = true
@@ -213,7 +231,11 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		return style(&s)
 	}
 	missing := withFill("E1F2FF")
-	secondPeriod := withFill("FFFF00")
+	dateStyle := cellStyle
+	dateStyle.Font = &excelize.Font{Family: "Calibri", Size: 9, Color: "000000"}
+	firstPeriod := style(&dateStyle)
+	dateStyle.Fill = excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"FFFF00"}}
+	secondPeriod := style(&dateStyle)
 	header := style(&excelize.Style{Border: borders, Font: &excelize.Font{Bold: true, Size: 11, Color: "000000"}, Alignment: &excelize.Alignment{WrapText: true, Vertical: "center"}})
 	sectionStyle := header
 	format := "#,##0.00#" // новый код chat: прежние два знака и третий при необходимости
@@ -227,7 +249,7 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 			check(f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("G%d", row), format))
 		}
 		// новый код chat: таблица начинается сразу с названий колонок.
-		write(1, []interface{}{"№", "Наименование работы", "Ед.", "Объём", "Чел.-ч", "Материалы", "Период"}) // новый код chat
+		write(1, []interface{}{"№", "Наименование работы", "Ед.", "Объём", "Чел.-ч", "Материалы", "Даты"})
 		check(f.SetCellStyle(sheet, "A1", "G1", header))
 		keys := []string{}
 		for key := range sections {
@@ -259,7 +281,8 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 					}
 					text := materialText(group.materials)
 					// новый код chat: отсутствующие значения — пустые ячейки Excel
-					values := []interface{}{row - firstWorkRow + 1, group.name, nil, nil, nil, text, periodLabels[period]}
+					entries := strings.Join(group.entries, "; ")
+					values := []interface{}{row - firstWorkRow + 1, group.name, nil, nil, nil, text, entries}
 					if group.unit != "0" {
 						values[2] = label("units", group.unit)
 					}
@@ -278,10 +301,8 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 							check(f.SetCellStyle(sheet, cell, cell, missing))
 						}
 					}
-					if period == 1 {
-						cell := fmt.Sprintf("G%d", row)
-						check(f.SetCellStyle(sheet, cell, cell, secondPeriod))
-					}
+					cell := fmt.Sprintf("G%d", row)
+					check(f.SetCellStyle(sheet, cell, cell, []int{firstPeriod, secondPeriod}[period]))
 					lines := len([]rune(group.name))/48 + 1
 					materialLines := 0
 					for _, line := range strings.Split(text, "\n") {
@@ -290,7 +311,8 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 					if materialLines > lines {
 						lines = materialLines
 					}
-					height := float64(lines*16 + 10)
+					dateLines := len([]rune(entries))/42 + 1
+					height := float64(max(lines*16, dateLines*14) + 10)
 					if height > 409 {
 						height = 409
 					}
@@ -305,7 +327,7 @@ func BuildWorkOrderPositionExcel(db *gorm.DB, agreementID, bookID uint, periods 
 		for _, col := range []struct {
 			name  string
 			width float64
-		}{{"A", 6}, {"B", 52}, {"C", 10}, {"D", 14}, {"E", 14}, {"F", 65}, {"G", 28}} {
+		}{{"A", 6}, {"B", 52}, {"C", 10}, {"D", 14}, {"E", 14}, {"F", 65}, {"G", 48}} {
 			check(f.SetColWidth(sheet, col.name, col.name, col.width))
 		}
 		check(f.SetRowHeight(sheet, 1, 30))

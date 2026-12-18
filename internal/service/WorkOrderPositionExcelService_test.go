@@ -111,7 +111,7 @@ func TestWorkPositionExcel(t *testing.T) {
 	}
 	found, unassigned, foundEmpty, foundZero := false, false, false, false
 	// новый код chat: период завершает каждую строку отчёта.
-	if len(rows) == 0 || strings.Join(rows[0], "|") != "№|Наименование работы|Ед.|Объём|Чел.-ч|Материалы|Период" {
+	if len(rows) == 0 || strings.Join(rows[0], "|") != "№|Наименование работы|Ед.|Объём|Чел.-ч|Материалы|Даты" {
 		t.Fatal("missing column headings", rows)
 	}
 	for index, row := range rows {
@@ -127,7 +127,7 @@ func TestWorkPositionExcel(t *testing.T) {
 		if index == 0 || len(row) < 2 {
 			continue
 		}
-		if len(row) != 7 || row[6] != "01.02.2028 — 29.02.2028" {
+		if len(row) != 7 || !strings.HasPrefix(row[6], "01.02 с1-") {
 			t.Fatal("wrong month on exported work", row)
 		}
 		checkPositionExcelFill(t, opened, "Блок", 7, index+1, "")
@@ -184,6 +184,9 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 	for _, index := range []int{0, 1, 9, 28} {
 		in := f.input()
 		in.DayID = book.Days[index].ID
+		if index == 1 {
+			in.Number = 2
+		}
 		in.Tasks[0].Materials[0].Quantity = "1.125"
 		if _, _, err := SaveWorkShift(f.db, f.a.ID, 0, in); err != nil {
 			t.Fatal(err)
@@ -204,8 +207,8 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 		t.Fatal("unexpected position or period sections", rows)
 	}
 	for i, want := range []struct{ work, materialQuantity, dates, fill string }{
-		{"Монтаж|м|5.00|24.00", "2,250 м", "01.02.2028 — 02.02.2028", ""},
-		{"Монтаж|м|2.50|12.00", "1,125 м", "29.02.2028 — 29.02.2028", "FFFF00"},
+		{"Монтаж|м|5.00|24.00", "2,250 м", "01.02 с1-2,5; 02.02 с2-2,5", ""},
+		{"Монтаж|м|2.50|12.00", "1,125 м", "29.02 с1-2,5", "FFFF00"},
 	} {
 		row := rows[2+i]
 		if len(row) != 7 || strings.Join(row[1:5], "|") != want.work || row[6] != want.dates ||
@@ -216,12 +219,18 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 			checkPositionExcelFill(t, file, "Блок", column, 3+i, "")
 		}
 		checkPositionExcelFill(t, file, "Блок", 7, 3+i, want.fill)
+		cell, _ := excelize.CoordinatesToCellName(7, 3+i)
+		id, _ := file.GetCellStyle("Блок", cell)
+		style, err := file.GetStyle(id)
+		if err != nil || style.Font == nil || style.Font.Family != "Calibri" || style.Font.Size != 9 {
+			t.Fatal("Ожидался Calibri 9", cell, err)
+		}
 	}
 	for _, invalid := range []PositionExcelPeriod{
 		{"2028-02-02", "2028-02-03"}, {"2028-02-04", "2028-02-03"},
 		{"2028-02-29", "2028-03-01"}, {"", "2028-02-10"}, {"2028-02-30", "2028-02-30"},
 	} {
-		if _, err := positionPeriodLabels([]PositionExcelPeriod{first, invalid}, book); err == nil {
+		if err := validatePositionPeriods([]PositionExcelPeriod{first, invalid}, book); err == nil {
 			t.Errorf("invalid range accepted: %+v", invalid)
 		}
 	}
@@ -282,12 +291,11 @@ func TestWorkPositionExcelBlockSheets(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		periods    []PositionExcelPeriod
-		dates      []string
 		quantities map[string][]string
 	}{
-		{"month", nil, []string{"01.02.2028 — 29.02.2028"}, map[string][]string{f.shop.Name: {"5.00"}, f.other.Name: {"13.00"}}},
+		{"month", nil, map[string][]string{f.shop.Name: {"5.00"}, f.other.Name: {"13.00"}}},
 		{"two periods", []PositionExcelPeriod{{"2028-02-01", "2028-02-15"}, {"2028-02-16", "2028-02-29"}},
-			[]string{"01.02.2028 — 15.02.2028", "16.02.2028 — 29.02.2028"}, map[string][]string{f.shop.Name: {"2.00", "3.00"}, f.other.Name: {"5.00", "8.00"}}},
+			map[string][]string{f.shop.Name: {"2.00", "3.00"}, f.other.Name: {"5.00", "8.00"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file, err := BuildWorkOrderPositionExcel(f.db, f.a.ID, f.book.ID, tc.periods...)
@@ -316,7 +324,7 @@ func TestWorkPositionExcelBlockSheets(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(rows) < 3 || strings.Join(rows[0], "|") != "№|Наименование работы|Ед.|Объём|Чел.-ч|Материалы|Период" || len(rows[1]) != 1 || len(rows[2]) != 7 {
+				if len(rows) < 3 || strings.Join(rows[0], "|") != "№|Наименование работы|Ед.|Объём|Чел.-ч|Материалы|Даты" || len(rows[1]) != 1 || len(rows[2]) != 7 {
 					t.Fatal("wrong headers or first work", sheet, rows)
 				}
 				if rows[2][1] != "Монтаж позиции" && rows[1][0] != "Без позиции" {
@@ -326,9 +334,17 @@ func TestWorkPositionExcelBlockSheets(t *testing.T) {
 					if len(rows) != len(quantities)+2 {
 						t.Fatal("wrong number of unassigned works", sheet, rows)
 					}
+					shopIndex := 0
+					if sheet == f.other.Name {
+						shopIndex = 1
+					}
+					dates := []string{"01.02 с1-" + workshopQuantity[shopIndex], "16.02 с1-" + secondQuantity[shopIndex]}
+					if len(tc.periods) == 0 {
+						dates = []string{strings.Join(dates, "; ")}
+					}
 					for i, quantity := range quantities {
 						row := rows[2+i]
-						if len(row) != 7 || row[1] != "Без привязки" || row[3] != quantity || row[6] != tc.dates[i] {
+						if len(row) != 7 || row[1] != "Без привязки" || row[3] != quantity || row[6] != dates[i] {
 							t.Fatalf("%s: wrong work, volume or period in row %d: %v", sheet, 3+i, row)
 						}
 					}
