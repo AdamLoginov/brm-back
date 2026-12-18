@@ -289,6 +289,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/notifications", middleware.AuthMiddleware(handlers.GetNotificationsHandler))
 	mux.HandleFunc("POST /api/notifications/read-all", middleware.AuthMiddleware(handlers.ReadAllNotificationsHandler))
 	mux.HandleFunc("POST /api/notifications/{id}/read", middleware.AuthMiddleware(handlers.ReadNotificationHandler))
+	mux.HandleFunc("DELETE /api/notifications/{id}", middleware.AuthMiddleware(handlers.DeleteNotificationHandler))
 	// --------- конец нового кода chat
 	mux.HandleFunc("GET /api/task", middleware.AuthMiddleware(handlers.GetAllTaskHandler))
 	mux.HandleFunc("POST /api/task/success/{id}", middleware.AuthMiddleware(handlers.UpdateStatusTaskHandler))

@@ -1,3 +1,0 @@
-# project/internal/models
-internal\models\models.go:102:2: ReportVolumeManual redeclared
-	internal\models\models.go:101:2: other declaration of ReportVolumeManual

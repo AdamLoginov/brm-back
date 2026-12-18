@@ -313,6 +313,18 @@ func ListNotifications(db *gorm.DB, userID uint, page int) (NotificationList, er
 	})
 	return result, err
 }
+// Убираем только запись получателя, задача и уведомления остальных остаются.
+func DeleteNotification(db *gorm.DB, userID, id uint) error {
+	result := db.Where("recipient_id = ? AND id = ?", userID, id).Delete(&models.Notification{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func ReadNotifications(db *gorm.DB, userID, id uint, all bool) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if _, err := notificationActor(tx, userID); err != nil {

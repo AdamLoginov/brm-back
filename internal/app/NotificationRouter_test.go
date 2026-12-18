@@ -75,6 +75,17 @@ func TestNotificationRoutes(t *testing.T) {
 		t.Fatal("missing assignment", w.Body.String())
 	}
 	id := list.Items[0].ID
+	url := fmt.Sprintf("/api/notifications/%d", id)
+	if w = call("DELETE", url, "", users[0].ID); w.Code != 404 {
+		t.Fatal("foreign notification", w.Code)
+	}
+	if w = call("DELETE", url, "", users[1].ID); w.Code != 200 {
+		t.Fatal("delete notification", w.Code)
+	}
+	w = call("GET", "/api/notifications", "", users[1].ID)
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || list.Total != 0 || list.Unread != 0 {
+		t.Fatal("notification counts", w.Body.String())
+	}
 	if w = call("POST", fmt.Sprintf("/api/notifications/%d/read", id), "", users[0].ID); w.Code != 404 {
 		t.Fatal("other user's read", w.Code)
 	}

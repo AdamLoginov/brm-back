@@ -142,6 +142,7 @@ var activityRoutes = map[string]struct{ action, object string }{
 	"POST /api/emails/create":                                                  {"create", "Письмо"},
 	"GET /api/emails/read/{id}":                                                {"update", "Отметка о прочтении письма № {id}"},
 	"POST /api/notifications/read-all":                                         {"update", "Отметка о прочтении всех уведомлений"},
+	"DELETE /api/notifications/{id}":                                           {"delete", "Удаление уведомления № {id}"},
 	"POST /api/notifications/{id}/read":                                        {"update", "Отметка о прочтении уведомления № {id}"},
 	"POST /api/task/success/{id}":                                              {"update", "Статус задачи № {id}"},
 	"POST /api/task/create":                                                    {"create", "Задача"},

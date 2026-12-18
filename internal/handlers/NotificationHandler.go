@@ -71,6 +71,20 @@ func ReadNotificationHandler(w http.ResponseWriter, r *http.Request) {
 	err = service.ReadNotifications(database.ForRequest(r), userID, uint(id), false)
 	notificationResponse(w, map[string]bool{"read": err == nil}, err)
 }
+func DeleteNotificationHandler(w http.ResponseWriter, r *http.Request) {
+	userID := notificationUser(w, r)
+	if userID == 0 {
+		return
+	}
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		http.Error(w, "Некорректное уведомление", 400)
+		return
+	}
+	err = service.DeleteNotification(database.ForRequest(r), userID, uint(id))
+	notificationResponse(w, map[string]bool{"deleted": err == nil}, err)
+}
+
 func ReadAllNotificationsHandler(w http.ResponseWriter, r *http.Request) {
 	id := notificationUser(w, r)
 	if id == 0 {
