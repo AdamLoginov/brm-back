@@ -177,11 +177,17 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 				if *row.Quantity < 0 || *row.Quantity >= 1e12 {
 					return errors.New("Недопустимый объём")
 				}
-				refreshReportVolume(&source)
-				if input.LabelID != 0 && source.ReportVolume != nil {
+				// Распределение записывает доли в книгу. Другие единицы не пересчитываем без коэффициента.
+				if input.LabelID != 0 && source.UnitID != 0 && source.UnitID != source.ReportUnit {
 					fields["report_volume"] = *row.Quantity
 					fields["report_volume_manual"] = true
 				} else {
+					if input.LabelID != 0 {
+						fields["report_volume"], fields["report_volume_manual"] = nil, false
+						if source.UnitID == 0 {
+							fields["unit_id"] = source.ReportUnit
+						}
+					}
 					fields["quantity_thousandths"], fields["quantity_hundredths"] = *row.Quantity, *row.Quantity/10
 				}
 			}

@@ -7,6 +7,61 @@ import (
 	"project/internal/models"
 )
 
+// Распределение ручного итога должно заполнить пропуски в самой книге.
+func TestWorkLabelsDistribution(t *testing.T) {
+	f := newWorkFixture(t)
+	if err := models.InitWorkLabels(f.db); err != nil {
+		t.Fatal(err)
+	}
+	in := f.input()
+	item := in.Tasks[0]
+	item.Materials, item.Quantity, item.Hours = nil, "8.334", "4"
+	in.Tasks = []WorkTaskInput{item, item, item}
+	in.Tasks[1].Quantity, in.Tasks[2].Quantity, in.Tasks[2].UnitID = "", "", 0
+	shift, _, err := SaveWorkShift(f.db, f.a.ID, 0, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []uint
+	if err := f.db.Model(&models.WorkOrderTask{}).Where("shift_id = ?", shift.ID).Order("id").Pluck("id", &ids).Error; err != nil || len(ids) != 3 {
+		t.Fatal(ids, err)
+	}
+	total := int64(25000)
+	edit := LabelEdit{BookID: f.book.ID, Tasks: ids, Name: "Монтаж", UnitID: f.unit.ID, Volume: &total}
+	if err := SaveWorkLabel(f.db, f.a.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	var first models.WorkOrderTask
+	if err := f.db.First(&first, ids[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	group := WorkTaskGroupInput{LabelID: first.LabelID}
+	want := []int64{8334, 8333, 8333}
+	for i, id := range ids {
+		row := WorkTaskGroupRow{ID: id, ShiftID: shift.ID, Version: shift.Version}
+		if i > 0 {
+			row.Quantity = &want[i]
+		}
+		group.Rows = append(group.Rows, row)
+	}
+	if err := UpdateWorkTaskGroup(f.db, f.a.ID, f.book.ID, group); err != nil {
+		t.Fatal(err)
+	}
+	check := func(book WorkBookDetail, err error) {
+		t.Helper()
+		if err != nil || len(book.Shifts[0].Tasks) != 3 {
+			t.Fatal(err)
+		}
+		for i, task := range book.Shifts[0].Tasks {
+			if workQuantityThousandths(task.WorkOrderTask) != want[i] || task.UnitID != f.unit.ID {
+				t.Fatal(i, task)
+			}
+		}
+	}
+	check(LoadWorkBook(f.db, f.a.ID, f.book.ID))
+	check(loadReportBook(f.db, f.a.ID, f.book.ID))
+}
+
 // новый код chat: перенос, возврат, ручной объём и неизменность источника.
 func TestWorkLabelsRefreshVolume(t *testing.T) {
 	f := newWorkFixture(t)
