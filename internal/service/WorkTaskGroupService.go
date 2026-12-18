@@ -164,7 +164,9 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 						part++
 					}
 					fields["report_volume"] = part
+					fields["report_volume_manual"] = true
 				} else if report.Automatic || source.ReportUnit != *input.UnitID {
+					fields["report_volume_manual"] = false
 					fields["report_volume"] = nil
 					if source.UnitID != *input.UnitID {
 						fields["report_volume"] = 0
@@ -175,8 +177,10 @@ func UpdateWorkTaskGroup(db *gorm.DB, agreement, book uint, input WorkTaskGroupI
 				if *row.Quantity < 0 || *row.Quantity >= 1e12 {
 					return errors.New("Недопустимый объём")
 				}
+				refreshReportVolume(&source)
 				if input.LabelID != 0 && source.ReportVolume != nil {
 					fields["report_volume"] = *row.Quantity
+					fields["report_volume_manual"] = true
 				} else {
 					fields["quantity_thousandths"], fields["quantity_hundredths"] = *row.Quantity, *row.Quantity/10
 				}

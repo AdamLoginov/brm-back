@@ -8,6 +8,59 @@ import (
 )
 
 // новый код chat: перенос, возврат, ручной объём и неизменность источника.
+func TestWorkLabelsRefreshVolume(t *testing.T) {
+	f := newWorkFixture(t)
+	if err := models.InitWorkLabels(f.db); err != nil {
+		t.Fatal(err)
+	}
+	in := f.input()
+	in.Tasks[0].Materials = nil
+	in.Tasks[0].UnitID, in.Tasks[0].Quantity = 0, ""
+	shift, _, err := SaveWorkShift(f.db, f.a.ID, 0, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task models.WorkOrderTask
+	if err := f.db.Where("shift_id = ?", shift.ID).First(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	edit := LabelEdit{BookID: f.book.ID, Tasks: []uint{task.ID}, Name: "Ремонт", UnitID: f.unit.ID}
+	if err := SaveWorkLabel(f.db, f.a.ID, edit); err != nil {
+		t.Fatal(err)
+	}
+	in.Tasks[0].UnitID, in.Tasks[0].Quantity = f.unit.ID, "0.3"
+	row, version, err := UpdateWorkTask(f.db, f.a.ID, task.ID, shift.Version, &in.Tasks[0], nil)
+	if err != nil || row.ReportVolume != nil || workQuantityThousandths(row.WorkOrderTask) != 300 {
+		t.Fatal(row, err)
+	}
+	// Старый служебный ноль должен исправиться уже при чтении.
+	if err := f.db.Model(&task).Update("report_volume", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int64) {
+		t.Helper()
+		book, err := loadReportBook(f.db, f.a.ID, f.book.ID)
+		if err != nil || workQuantityThousandths(book.Shifts[0].Tasks[0].WorkOrderTask) != want {
+			t.Fatal("Объём ведомости", want, err)
+		}
+		list, err := WorkLabels(f.db, f.a.ID)
+		if err != nil || list[0].Places[0].Volume != want {
+			t.Fatal("Объём перечня", list, err)
+		}
+	}
+	check(300)
+	in.Version = version
+	in.Tasks[0].SourceID, in.Tasks[0].Quantity = task.ID, "0.45"
+	if _, _, err := SaveWorkShift(f.db, f.a.ID, shift.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	check(450)
+	if err := f.db.Model(&models.WorkOrderTask{}).Where("shift_id = ?", shift.ID).Updates(map[string]any{"report_volume": 0, "report_volume_manual": true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+}
+
 func TestWorkLabelsMonthly(t *testing.T) {
 	f := newWorkFixture(t)
 	if err := models.InitWorkLabels(f.db); err != nil {
@@ -32,7 +85,7 @@ func TestWorkLabelsMonthly(t *testing.T) {
 		}
 		for i := 0; i < 3; i++ {
 			task := models.WorkOrderTask{Name: fmt.Sprintf("Люк %d",month), ShiftID: shift.ID, PositionID: f.position.ID, LabelID: label.ID, ReportUnit: f.unit.ID,
-				QuantityHundredths: 600, HoursHundredths: int64(month)*100, Accounted: i == 2}
+				UnitID: f.unit.ID, QuantityHundredths: 600, HoursHundredths: int64(month)*100, Accounted: i == 2}
 			if err := f.db.Create(&task).Error; err != nil {
 				t.Fatal(err)
 			}

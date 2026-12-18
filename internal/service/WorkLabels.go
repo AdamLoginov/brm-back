@@ -18,6 +18,18 @@ func loadReportBook(tx *gorm.DB, agreement, id uint) (WorkBookDetail, error) {
 	return book, err
 }
 
+// При совпадении единиц автоматический объём всегда берётся из книги.
+// До появления признака ручного ввода ненулевые значения задавались вручную.
+func refreshReportVolume(task *models.WorkOrderTask) {
+	if task.LabelID == 0 || task.ReportVolumeManual || (task.ReportVolume != nil && *task.ReportVolume != 0) {
+		return
+	}
+	task.ReportVolume = nil
+	if task.UnitID != task.ReportUnit {
+		task.ReportVolume = new(int64)
+	}
+}
+
 func projectReportTasks(tx *gorm.DB, book *WorkBookDetail) {
 	if !tx.Migrator().HasTable(&models.WorkLabel{}) {
 		return
@@ -77,7 +89,11 @@ func WorkLabels(db *gorm.DB, agreement uint) ([]LabelUsage, error) {
 			t.position_id, p.number || ' · ' || p.name position,
 			k.year, k.month, t.accounted, t.name source_name,
 			CASE WHEN NOT t.accounted AND NOT t.hours_not_specified THEN t.hours_hundredths END hours,
-			CASE WHEN NOT t.accounted AND t.report_unit=l.unit_id THEN coalesce(t.report_volume,t.quantity_thousandths,t.quantity_hundredths*10) END volume
+			CASE WHEN NOT t.accounted AND t.report_unit=l.unit_id THEN
+				CASE WHEN t.report_volume_manual OR t.report_volume<>0 THEN t.report_volume
+				     WHEN t.unit_id=t.report_unit THEN coalesce(t.quantity_thousandths,t.quantity_hundredths*10)
+				     ELSE 0 END
+			END volume
 		FROM work_order_tasks t JOIN work_labels l ON l.id=t.label_id
 		JOIN work_order_shifts s ON s.id=t.shift_id
 		JOIN work_order_days d ON d.id=s.day_id
@@ -231,7 +247,8 @@ func SaveWorkLabel(db *gorm.DB, agreement uint, in LabelEdit) error {
 				volume = new(int64)
 			}
 			if err := tx.Model(&t.WorkOrderTask).Updates(map[string]any{"label_id": label.ID, "report_group": group,
-				"report_name": label.Name, "report_unit": label.UnitID, "report_volume": volume}).Error; err != nil {
+				"report_name": label.Name, "report_unit": label.UnitID, "report_volume": volume,
+				"report_volume_manual": !in.Detach && in.Volume != nil}).Error; err != nil {
 				return err
 			}
 		}

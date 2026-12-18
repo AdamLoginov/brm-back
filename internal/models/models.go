@@ -98,6 +98,7 @@ type WorkOrderTask struct {
 	ReportName string `json:"report_name"`
 	ReportUnit uint `json:"report_unit"`
 	ReportVolume *int64 `json:"report_volume"`
+	ReportVolumeManual bool `gorm:"not null;default:false" json:"-"` // отличаем ручной ноль от несовпадения единиц
 	Accounted           bool   `gorm:"not null;default:false" json:"accounted"` // новый код chat: работа учтена отдельно
 	ID                  uint   `gorm:"primaryKey" json:"ID"`
 	ShiftID             uint   `gorm:"index" json:"shift_id"`

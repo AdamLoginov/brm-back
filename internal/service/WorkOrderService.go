@@ -119,6 +119,7 @@ func LoadWorkBook(db *gorm.DB, agreementID, bookID uint) (WorkBookDetail, error)
 				return err
 			}
 			for _, task := range tasks {
+				refreshReportVolume(&task)
 				row := WorkTaskDetail{WorkOrderTask: task, Materials: []models.WorkOrderMaterial{}}
 				if err := tx.Where("task_id = ?", task.ID).Order("id").Find(&row.Materials).Error; err != nil {
 					return err
@@ -304,8 +305,10 @@ func saveWorkShift(db *gorm.DB, agreementID, shiftID uint, input WorkShiftInput,
 			delete(originals, inputTask.SourceID)
 			task, err := saveWorkTask(tx, agreementID, shift, 0, inputTask)
 			if err == nil && old.LabelID != 0 {
+				old.UnitID = task.UnitID
+				refreshReportVolume(&old)
 				err = tx.Model(&task).Updates(map[string]any{"label_id": old.LabelID, "report_name": old.ReportName, "report_group": old.ReportGroup,
-					"report_unit": old.ReportUnit, "report_volume": old.ReportVolume}).Error
+					"report_unit": old.ReportUnit, "report_volume": old.ReportVolume, "report_volume_manual": old.ReportVolumeManual}).Error
 			}
 			if err != nil {
 				return err
@@ -405,6 +408,8 @@ func saveWorkTask(tx *gorm.DB, agreementID uint, shift models.WorkOrderShift, ta
 		}
 		task.ReportGroup = old.ReportGroup
 		task.LabelID, task.ReportName, task.ReportUnit, task.ReportVolume = old.LabelID, old.ReportName, old.ReportUnit, old.ReportVolume
+		task.ReportVolumeManual = old.ReportVolumeManual
+		refreshReportVolume(&task)
 	}
 	if err := tx.Save(&task).Error; err != nil {
 		return models.WorkOrderTask{}, err
@@ -478,6 +483,7 @@ func UpdateWorkTask(db *gorm.DB, agreementID, taskID uint, version int64, input 
 		if err := tx.Model(&shift).Update("version", nextVersion).Error; err != nil {
 			return err
 		}
+		refreshReportVolume(&task)
 		result = WorkTaskDetail{WorkOrderTask: task, Materials: []models.WorkOrderMaterial{}}
 		return tx.Where("task_id = ?", task.ID).Order("id").Find(&result.Materials).Error
 	})
