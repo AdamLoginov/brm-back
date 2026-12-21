@@ -289,14 +289,14 @@ func RenameEmployeeDocumentCategoryHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Введите название категории", 400)
 		return
 	}
-	err = service.RenameEmployeeDocumentCategory(database.ForRequest(r), uint(id), name, middleware.CurrentUserID(r), input.HasExpiry)
+	err = service.RenameEmployeeDocumentCategory(database.ForRequest(r), uint(id), name, input.HasExpiry)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		http.Error(w, "Запись не найдена", 404)
 		return
 	}
 	if err != nil {
 		log.Printf("Переименование категории %d: %v", id, err)
-		http.Error(w, "Не удалось переименовать категорию. Проверьте доступность файлов документов.", 500)
+		http.Error(w, "Не удалось сохранить изменения категории.", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

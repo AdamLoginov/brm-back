@@ -102,7 +102,7 @@ func SafeExtension(ext string) string {
 	return ext
 }
 
-func EmployeeDocumentKey(employee models.EmployeeCard, category models.CategoryEmployeeDocument, document models.EmployeeDocuments) string {
+func employeeStorageFolder(employee models.EmployeeCard) string {
 	part := func(s *string) string {
 		if s == nil {
 			return ""
@@ -110,7 +110,11 @@ func EmployeeDocumentKey(employee models.EmployeeCard, category models.CategoryE
 		return *s
 	}
 	fullName := strings.Join(strings.Fields(part(employee.Surname)+" "+employee.Name+" "+part(employee.MiddleName)), " ")
-	folder := fmt.Sprintf("employees/%d_%s", employee.ID, SafeFilePart(fullName))
+	return fmt.Sprintf("employees/%d_%s", employee.ID, SafeFilePart(fullName))
+}
+
+func EmployeeDocumentKey(employee models.EmployeeCard, category models.CategoryEmployeeDocument, document models.EmployeeDocuments) string {
+	folder := employeeStorageFolder(employee)
 	if strings.EqualFold(strings.TrimSpace(category.CategoryName), "Фото") {
 		folder += "/Фото"
 	} else {
@@ -371,52 +375,18 @@ func clearDocumentPath(obsolete string) {
 	}
 }
 
-// новый код chat: название и все новые пути фиксируются одной транзакцией.
-func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, author uint, hasExpiry *bool) error {
-	FileStorageMutex.Lock()
-	defer FileStorageMutex.Unlock()
-	batch := &FileStorageBatch{}
-	defer batch.Close()
-	var obsolete []string
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var category models.CategoryEmployeeDocument
-		if err := tx.First(&category, id).Error; err != nil {
-			return err
-		}
-		// Новый код chat: изменение срока не требует перемещения файлов.
-		if hasExpiry != nil && category.HasExpiry != *hasExpiry {
-			if err := tx.Model(&category).Update("has_expiry", *hasExpiry).Error; err != nil {
-				return err
-			}
-		}
-		if category.CategoryName == name {
-			return nil
-		}
-		if err := tx.Model(&category).Update("category_name", name).Error; err != nil {
-			return err
-		}
-		category.CategoryName = name
-		var docs []models.EmployeeDocuments
-		if err := tx.Where("category_employee_document_id = ?", id).Find(&docs).Error; err != nil {
-			return err
-		}
-		for _, doc := range docs {
-			var old string
-			if err := relocateEmployeeDocument(tx, batch, doc, category, author, &old); err != nil {
-				return err
-			}
-			if old != "" {
-				obsolete = append(obsolete, old)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
+// Название категории меняется только в справочнике. Документы связаны с ней по ID.
+func RenameEmployeeDocumentCategory(db *gorm.DB, id uint, name string, hasExpiry *bool) error {
+	fields := map[string]any{"category_name": name}
+	if hasExpiry != nil {
+		fields["has_expiry"] = *hasExpiry
 	}
-	batch.Commit()
-	for _, path := range obsolete {
-		clearDocumentPath(path)
+	result := db.Model(&models.CategoryEmployeeDocument{}).Where("id = ?", id).Updates(fields)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
 	}
 	return nil
 }
@@ -446,18 +416,16 @@ func SyncEmployeeStorage(tx *gorm.DB, b *FileStorageBatch, employee models.Emplo
 		return err
 	}
 	for _, doc := range docs {
-		var category models.CategoryEmployeeDocument
-		if doc.CategoryEmployeeDocumentID != 0 {
-			err := tx.Unscoped().First(&category, doc.CategoryEmployeeDocumentID).Error
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-		}
 		var stored models.StoredFile
 		if err := tx.First(&stored, *doc.StoredFileID).Error; err != nil {
 			return err
 		}
-		key := EmployeeDocumentKey(employee, category, doc)
+		// При смене ФИО сохраняем исходную подпапку и имя файла.
+		parts := strings.SplitN(stored.StorageKey, "/", 3)
+		if len(parts) != 3 || parts[0] != "employees" {
+			return errors.New("неверный путь документа сотрудника")
+		}
+		key := employeeStorageFolder(employee) + "/" + parts[2]
 		if key == stored.StorageKey {
 			continue
 		}

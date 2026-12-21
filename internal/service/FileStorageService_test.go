@@ -65,24 +65,25 @@ func TestRenameEmployeeDocumentCategory(t *testing.T) {
 	if err := os.Rename(path, path+".bak"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1, nil); err == nil {
-		t.Fatal("expected missing file error")
+	expiry := true
+	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", &expiry); err != nil {
+		t.Fatal(err)
 	}
 	var saved models.CategoryEmployeeDocument
-	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != category.CategoryName {
+	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != "Диплом" || !saved.HasExpiry {
 		t.Fatal(saved, err)
 	}
-	if _, err := os.Stat(docs[0].FilePath); err != nil {
-		t.Fatal(err)
+	// После переименования синхронизация не требует отсутствующий файл.
+	batch := &FileStorageBatch{}
+	defer batch.Close()
+	for _, emp := range []models.EmployeeCard{first, second} {
+		if err := SyncEmployeeStorage(db, batch, emp); err != nil {
+			t.Fatal(err)
+		}
 	}
+	batch.Commit()
 	if err := os.Rename(path+".bak", path); err != nil {
 		t.Fatal(err)
-	}
-	if err := RenameEmployeeDocumentCategory(db, category.ID, "Диплом", 1, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.First(&saved, category.ID).Error; err != nil || saved.CategoryName != "Диплом" {
-		t.Fatal(saved, err)
 	}
 	for i, emp := range []models.EmployeeCard{first, second} {
 		var doc models.EmployeeDocuments
@@ -90,15 +91,12 @@ func TestRenameEmployeeDocumentCategory(t *testing.T) {
 			t.Fatal(doc, err)
 		}
 		location, err := FileLocation(db, doc.StoredFileID, doc.FilePath)
-		if err != nil || location != doc.FilePath || filepath.Base(filepath.Dir(location)) != "Диплом" {
+		if err != nil || location != doc.FilePath || location != docs[i].FilePath {
 			t.Fatal(location, err)
 		}
 		content, err := os.ReadFile(location)
 		if err != nil || string(content) != emp.Name {
 			t.Fatal(string(content), err)
-		}
-		if _, err = os.Stat(docs[i].FilePath); !os.IsNotExist(err) {
-			t.Fatal(err)
 		}
 	}
 }
