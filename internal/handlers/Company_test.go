@@ -45,4 +45,20 @@ func TestCompanyProfile(t *testing.T) {
 	if e != nil || c.ID != 1 || c.Name != "ООО БРМ" || c.INN != "" || c.Revision != 2 {
 		t.Fatalf("%+v %v", c, e)
 	}
+	if err := db.Exec("UPDATE companies SET accounts=NULL, bank='Банк', account='00123456789012345678'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(run("GET", "", false, 200), "00123456789012345678") {
+		t.Fatal("Потерян прежний счёт")
+	}
+	run("PUT", `{"Name":"БРМ","Revision":2,"Accounts":[{"BIK":"123"}]}`, true, 400)
+	run("PUT", `{"Name":"БРМ","Revision":2,"Accounts":[{"Account":"00123456789012345678"},{"Account":"00123456789012345678"}]}`, true, 400)
+	run("PUT", `{"Name":"БРМ","Revision":2,"Accounts":[{"Account":"00123456789012345678"},{"Bank":"Второй","BIK":"012345678","Account":"00123456789012345679"}]}`, true, 200)
+	if c, err := currentCompany(db); err != nil || len(c.Accounts) != 2 || c.Accounts[1].BIK != "012345678" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	run("PUT", `{"Name":"БРМ","Revision":3,"Accounts":[]}`, true, 200)
+	if c, err := currentCompany(db); err != nil || len(c.Accounts) != 0 {
+		t.Fatal("Удалённый счёт вернулся")
+	}
 }

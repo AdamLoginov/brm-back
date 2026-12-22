@@ -162,8 +162,12 @@ func GetEmployeeCardDocumentDetailHandler(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Не удалось найти файл", 404)
 		return
 	}
-	if _, err := os.Stat(filePath); err != nil {
+	info, err := os.Stat(filePath)
+	if err != nil {
 		http.Error(w, "Физический файл отсутствует на сервере", http.StatusNotFound)
+		return
+	}
+	if r.URL.Query().Get("preview") == "avatar" && serveEmployeeAvatar(w, r, filePath, info) {
 		return
 	}
 

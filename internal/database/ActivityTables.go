@@ -69,6 +69,7 @@ func buildActivityTables() []ActivityTable {
 			field("postal_address", "Почтовый адрес"),
 			field("phone", "Телефон"),
 			field("email", "Электронная почта"),
+			field("accounts", "Банковские счета"),
 			field("bank", "Банк"),
 			field("bik", "БИК"),
 			field("account", "Расчётный счёт"),

@@ -7,5 +7,11 @@ type Company struct {
 	Name, FullName, Director, Position        string
 	INN, KPP, OGRN, OKPO                      string
 	LegalAddress, PostalAddress, Phone, Email string
-	Bank, BIK, Account, Correspondent         string
+	Accounts                                  []CompanyAccount `gorm:"serializer:json"`
+	// Legacy columns are read only until the first save of the accounts list.
+	Bank, BIK, Account, Correspondent string `json:"-"`
+}
+
+type CompanyAccount struct {
+	Bank, BIK, Account, Correspondent string
 }
