@@ -21,7 +21,15 @@ func WithUnresolvedJournal(ctx context.Context) context.Context {
 }
 
 // Старые записи не содержали владельца: они видны только при полном доступе.
+func WithFinanceJournal(ctx context.Context) context.Context {
+	return context.WithValue(ctx, journalKey{}, "finance")
+}
 func CanReadJournal(db *gorm.DB, raw string) bool {
+	if raw == "finance" {
+		p, ok := EmployeeRights(db.Statement.Context)
+		if !ok || !p.CalendarView || !p.CalendarBalance { return false }
+		raw = ""
+	}
 	s, restricted := From(db.Statement.Context)
 	if !restricted {
 		return true
@@ -69,6 +77,14 @@ var Sections = []Section{
 }
 
 type EmployeePermissions struct {
+	CalendarView bool `gorm:"not null;default:false" json:"calendar_view"`
+	CalendarCreate bool `gorm:"not null;default:false" json:"calendar_create"`
+	CalendarEdit bool `gorm:"not null;default:false" json:"calendar_edit"`
+	CalendarDelete bool `gorm:"not null;default:false" json:"calendar_delete"`
+	CalendarPay bool `gorm:"not null;default:false" json:"calendar_pay"`
+	CalendarRepeat bool `gorm:"not null;default:false" json:"calendar_repeat"`
+	CalendarManage bool `gorm:"not null;default:false" json:"calendar_manage"`
+	CalendarBalance bool `gorm:"not null;default:false" json:"calendar_balance"`
 	CreateEmployees    bool `gorm:"not null;default:false" json:"-"`
 	EditEmployees      bool `gorm:"not null;default:false" json:"edit_employees"`
 	DeleteEmployees    bool `gorm:"not null;default:false" json:"-"`
@@ -341,6 +357,14 @@ func Save(db *gorm.DB, user uint, input Settings) error {
 			updates["manage_users"] = p.ManageUsers
 			updates["edit_shift_rates"] = p.EditShiftRates
 			updates["approve_payments"] = p.ApprovePayments
+			updates["calendar_view"] = p.CalendarView
+			updates["calendar_create"] = p.CalendarCreate
+			updates["calendar_edit"] = p.CalendarEdit
+			updates["calendar_delete"] = p.CalendarDelete
+			updates["calendar_pay"] = p.CalendarPay
+			updates["calendar_repeat"] = p.CalendarRepeat
+			updates["calendar_manage"] = p.CalendarManage
+			updates["calendar_balance"] = p.CalendarBalance
 			updates["manage_access"] = p.CanManageAccess()
 		}
 		result := tx.Model(&Policy{}).Where("user_id = ?", user).Updates(updates)

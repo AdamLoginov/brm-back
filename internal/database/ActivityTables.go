@@ -56,6 +56,14 @@ func buildActivityTables() []ActivityTable {
 	settled := flag("is_settled", "Закрыто")
 
 	return []ActivityTable{
+		table("fin_accounts", "Счёт", name, date, money("opening", "Начало"), field("organization", "Организация"), field("archived", "Архив"), field("bank", "Банк"), field("number", "Номер"), field("cash", "Наличные")),
+		table("fin_categories", "Статья", name, field("parent", "Группа"), field("income", "Доход"), field("archived", "Архив")),
+		table("fin_plans", "Плановый платёж", name, date, money("amount", "Сумма"), field("account", "Счёт"), field("agreement", "Договор"), field("closed", "Закрыт"), field("income", "Доход"), field("category", "Статья"), field("supplier", "Поставщик"), field("employee", "Ответственный"), field("comment", "Комментарий")),
+		table("fin_series", "Расписание", field("plan", "Платёж"), field("period", "Период"), field("every", "Интервал"), field("count", "Количество"), field("until", "До"), field("stop", "Окончание"), field("paused", "Пауза"), field("day", "День"), field("days", "Дни"), field("week", "Неделя"), field("weekday", "День-недели"), field("weekend", "Перенос")),
+		table("fin_exceptions", "Исключение", field("origin", "Дата"), field("series", "Серия"), field("plan", "Платёж")),
+		table("fin_payments", "Исполнение", date, money("amount", "Сумма"), field("account", "Счёт"), field("plan", "Платёж")),
+		table("fin_adjustments", "Движение", date, money("amount", "Сумма"), field("account", "Счёт"), field("target", "Получатель"), field("comment", "Комментарий")),
+		table("fin_files", "Вложение", name, field("plan", "Платёж"), field("series", "Серия")),
 		// новый код chat: публичные реквизиты и состав документов договора
 		table("work_statement_documents", "Ведомость объёмов работ", agreement, field("number", "Номер ведомости"), field("period", "Период"), field("workshop_name", "Цех"), field("block_name", "Блок"), field("position_label", "Позиция"), formatted("sheet", "Строки ведомости", "statementRows")),
 		table("completed_work_acts", "Акт выполненных работ", agreement, field("number", "Номер акта"), field("period", "Период"),

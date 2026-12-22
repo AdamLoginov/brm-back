@@ -138,6 +138,9 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 	journal := []access.Grant{}
 	defer func() {
 		ctx := access.WithJournal(r.Context(), journal)
+		if r.URL.Path == "/api/payment-calendar" {
+			ctx = access.WithFinanceJournal(ctx)
+		}
 		// Создание ещё не имеет ID; до разрешения области журнал не раскрывает его чужим договорам.
 		if r.URL.Path == "/api/agreements/create" {
 			ctx = access.WithUnresolvedJournal(ctx)
