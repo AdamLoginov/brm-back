@@ -52,6 +52,7 @@ func InitDB() {
 		&models.WorkPlan{}, &models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderGuest{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
 		&models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
 		&models.WordTemplate{},
+		&models.Company{},
 		&models.FinAccount{}, &models.FinCategory{}, &models.FinPlan{}, &models.FinSeries{},
 		&models.FinException{}, &models.FinPayment{}, &models.FinAdjustment{}, &models.FinFile{},
 		&models.WordDocument{},

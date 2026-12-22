@@ -11,6 +11,7 @@ import (
 
 // Ключ — шаблон ServeMux. Содержимое форм, query-параметры и произвольные части URL в журнал не передаются.
 var activityRoutes = map[string]struct{ action, object string }{
+	"PUT /api/company": {"update", "Компания"},
 	"POST /api/payment-calendar": {"update", "Платёжный календарь"},
 	"POST /api/agreements/{id}/work-orders/acts/{actId}/refresh": {"update","Акт выполненных работ"}, // новый код chat
 	"POST /api/agreements/{id}/work-orders/acts/refresh-all": {"update","Акт выполненных работ"},

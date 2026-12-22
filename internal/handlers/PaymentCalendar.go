@@ -22,6 +22,7 @@ type finRow struct {
 	Origin string
 }
 type finance struct {
+	Company                          string
 	Accounts                         []models.FinAccount
 	Categories                       []models.FinCategory
 	Plans                            []finRow
@@ -29,7 +30,7 @@ type finance struct {
 	Payments                         []models.FinPayment
 	Adjustments                      []models.FinAdjustment
 	Files                            []models.FinFile
-	Agreements, Employees, Suppliers []finChoice
+	Agreements, Suppliers            []finChoice
 	Balance                          bool
 	Today                            string
 	rights                           access.EmployeePermissions
@@ -60,11 +61,6 @@ func (f *finance) load(db *gorm.DB, scope access.Snapshot, through string) error
 			f.Agreements = append(f.Agreements, a)
 		} else {
 			f.Balance = false
-		}
-	}
-	if f.rights.ViewEmployees {
-		if err := db.Model(&models.EmployeeCard{}).Select("id, coalesce(surname,'') || ' ' || name || ' ' || coalesce(middle_name,'') as name").Scan(&f.Employees).Error; err != nil {
-			return err
 		}
 	}
 	if err := db.Model(&models.Suplers{}).Select("id,name").Scan(&f.Suppliers).Error; err != nil {
@@ -186,7 +182,7 @@ func hasChoice(rows []finChoice, id uint) bool {
 	return id == 0
 }
 func (f *finance) valid(p models.FinPlan) bool {
-	if strings.TrimSpace(p.Name) == "" || p.Amount <= 0 || p.Amount > finLimit || !finDate(p.Date) || !f.account(p.Account, p.Date) || !f.allowed[p.Agreement] || !hasChoice(f.Suppliers, p.Supplier) || !hasChoice(f.Employees, p.Employee) {
+	if strings.TrimSpace(p.Name) == "" || p.Amount <= 0 || p.Amount > finLimit || !finDate(p.Date) || !f.account(p.Account, p.Date) || !f.allowed[p.Agreement] || !hasChoice(f.Suppliers, p.Supplier) {
 		return false
 	}
 	for _, c := range f.Categories {
@@ -201,7 +197,7 @@ func (f *finance) write(db *gorm.DB, c finCommand) error {
 	switch c.Action {
 	case "account":
 		v := c.Account
-		if !a.CalendarManage || !f.Balance || !finDate(v.Date) || strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Organization) == "" || v.Opening > finLimit || v.Opening < -finLimit {
+		if !a.CalendarManage || !f.Balance || !finDate(v.Date) || strings.TrimSpace(v.Name) == "" || v.Opening > finLimit || v.Opening < -finLimit {
 			return invalidFin
 		}
 		if v.ID != 0 {
@@ -499,6 +495,13 @@ func PaymentCalendar(w http.ResponseWriter, r *http.Request) {
 	}
 	db := database.ForRequest(r)
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if r.Method == http.MethodGet {
+			company, err := currentCompany(tx)
+			if err != nil {
+				return err
+			}
+			f.Company = company.Name
+		}
 		if err := f.load(tx, scope, through); err != nil {
 			return err
 		}

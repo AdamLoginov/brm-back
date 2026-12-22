@@ -2,7 +2,7 @@ package models
 
 type FinAccount struct {
 	ID                                     uint
-	Name, Organization, Bank, Number, Date string
+	Name, Bank, Number, Date string
 	Cash, Archived                         bool
 	Opening                                int64
 }
@@ -12,7 +12,7 @@ type FinCategory struct {
 	Income, Archived bool
 }
 type FinPlan struct {
-	ID, Account, Agreement, Supplier, Employee, Category uint
+	ID, Account, Agreement, Supplier, Category uint
 	Name, Date, Comment                                  string
 	Amount                                               int64
 	Income, Closed                                       bool

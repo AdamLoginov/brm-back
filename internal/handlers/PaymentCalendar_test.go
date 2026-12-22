@@ -67,7 +67,7 @@ func TestFinanceLedger(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"Банк", "Касса"} {
-		do(finCommand{Action: "account", Account: models.FinAccount{Name: name, Organization: "ООО", Date: "2024-01-01"}}, true)
+		do(finCommand{Action: "account", Account: models.FinAccount{Name: name, Date: "2024-01-01"}}, true)
 	}
 	p := models.FinPlan{Name: "Аренда", Amount: 10000, Account: 1, Agreement: 1, Date: "2024-01-31"}
 	do(finCommand{Action: "save", Plan: p, Rule: models.FinSeries{Period: "month", Every: 1, Count: 3, Day: 31}}, true)
