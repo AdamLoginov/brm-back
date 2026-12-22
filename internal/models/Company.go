@@ -4,6 +4,7 @@ package models
 type Company struct {
 	ID                                        uint
 	Revision                                  uint
+	DirectorID                                uint
 	Name, FullName, Director, Position        string
 	INN, KPP, OGRN, OKPO                      string
 	LegalAddress, PostalAddress, Phone, Email string

@@ -12,6 +12,25 @@ import (
 	"strings"
 )
 
+type directorChoice struct {
+	ID             uint
+	Name, Position string
+}
+
+func directorQuery(db *gorm.DB) *gorm.DB {
+	return db.Model(&models.EmployeeCard{}).
+		Select("id, trim(coalesce(surname,'') || ' ' || name || ' ' || coalesce(middle_name,'')) AS name, coalesce(profession,'') AS position")
+}
+
+func resolveDirector(db *gorm.DB, c *models.Company) (bool, error) {
+	var employee directorChoice
+	result := directorQuery(db).Where("id = ?", c.DirectorID).Scan(&employee)
+	if result.RowsAffected > 0 {
+		c.Director, c.Position = employee.Name, employee.Position
+	}
+	return result.RowsAffected > 0, result.Error
+}
+
 func currentCompany(db *gorm.DB) (models.Company, error) {
 	var c models.Company
 	result := db.Limit(1).Find(&c, 1)
@@ -25,6 +44,10 @@ func currentCompany(db *gorm.DB) (models.Company, error) {
 				Bank: c.Bank, BIK: c.BIK, Account: c.Account, Correspondent: c.Correspondent,
 			})
 		}
+	}
+	if result.Error == nil && c.DirectorID != 0 {
+		_, err := resolveDirector(db, &c)
+		return c, err
 	}
 	return c, result.Error
 }
@@ -81,6 +104,20 @@ func validCompanyAccounts(accounts []models.CompanyAccount) bool {
 func Company(w http.ResponseWriter, r *http.Request) {
 	db := database.ForRequest(r)
 	w.Header().Set("Cache-Control", "no-store")
+	rights, _ := access.EmployeeRights(r.Context())
+	if r.Method == http.MethodGet && r.URL.Query().Get("directors") == "1" {
+		if !rights.CanManageAccess() || !rights.ViewEmployees {
+			http.Error(w, "Нет доступа к списку сотрудников", 403)
+			return
+		}
+		choices := []directorChoice{}
+		if err := directorQuery(db).Order("surname, name, middle_name").Scan(&choices).Error; err != nil {
+			http.Error(w, "Не удалось загрузить сотрудников", 500)
+			return
+		}
+		workJSON(w, choices)
+		return
+	}
 	if r.Method == http.MethodGet {
 		c, err := currentCompany(db)
 		if err != nil {
@@ -90,7 +127,6 @@ func Company(w http.ResponseWriter, r *http.Request) {
 		workJSON(w, c)
 		return
 	}
-	rights, _ := access.EmployeeRights(r.Context())
 	if !rights.CanManageAccess() {
 		http.Error(w, "Нет права изменять данные компании", 403)
 		return
@@ -100,12 +136,26 @@ func Company(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Проверьте наименование, реквизиты и электронную почту", 400)
 		return
 	}
-	if c.Accounts == nil {
-		stored, err := currentCompany(db)
-		if err != nil {
-			http.Error(w, "Не удалось загрузить счета", 500)
+	stored, err := currentCompany(db)
+	if err != nil {
+		http.Error(w, "Не удалось загрузить компанию", 500)
+		return
+	}
+	// Preserve legacy text until an employee is selected. Never trust client-supplied names.
+	c.Director, c.Position = stored.Director, stored.Position
+	if c.DirectorID != stored.DirectorID {
+		if !rights.ViewEmployees {
+			http.Error(w, "Нет доступа к списку сотрудников", 403)
 			return
 		}
+		if c.DirectorID == 0 {
+			c.Director, c.Position = "", ""
+		} else if found, err := resolveDirector(db, &c); err != nil || !found {
+			http.Error(w, "Выберите сотрудника из списка", 400)
+			return
+		}
+	}
+	if c.Accounts == nil {
 		c.Accounts = stored.Accounts
 	}
 	if !validCompanyAccounts(c.Accounts) {

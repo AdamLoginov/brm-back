@@ -59,6 +59,7 @@ func buildActivityTables() []ActivityTable {
 		table("companies", "Компания",
 			field("name", "Краткое наименование"),
 			field("full_name", "Полное наименование"),
+			field("director_id", "Код сотрудника"),
 			field("director", "Руководитель"),
 			field("position", "Должность"),
 			field("inn", "ИНН"),
