@@ -51,6 +51,8 @@ func InitDB() {
 		&models.MeasurementUnit{}, &models.AgreementWorkshop{}, &models.AgreementWorkBlock{}, &models.AgreementWorkPosition{}, // новый код chat
 		&models.WorkPlan{}, &models.WorkOrderBook{}, &models.WorkOrderDay{}, &models.WorkOrderShift{}, &models.WorkOrderGuest{}, &models.WorkOrderEmployee{}, &models.WorkOrderTask{}, // новый код chat
 		&models.WarehouseReceipt{}, &models.WorkOrderMaterial{}, // новый код chat
+		&models.WordTemplate{},
+		&models.WordDocument{},
 		&models.StoredFile{}, // новый код chat: реестр файлов
 		&models.SystemNotificationRule{},
 		&models.Notification{},                         // новый код chat: уведомления задач

@@ -9,6 +9,14 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	for _, route := range []string{"GET /api/word-documents", "POST /api/word-documents", "GET /api/word-documents/{id}/word"} {
+		mux.HandleFunc(route, middleware.AuthMiddleware(handlers.WordDocuments))
+	}
+	mux.HandleFunc("PATCH /api/word-templates/{id}/actions", middleware.AuthMiddleware(handlers.WordTemplates))
+	// Общий раздел документов, отдельно от договоров.
+	for _, route := range []string{"GET /api/word-templates", "POST /api/word-templates", "GET /api/word-templates/{id}", "GET /api/word-templates/{id}/{file}", "PUT /api/word-templates/{id}", "DELETE /api/word-templates/{id}"} {
+		mux.HandleFunc(route, middleware.AuthMiddleware(handlers.WordTemplates))
+	}
 	for _, method := range []string{"GET", "PUT"} {
 		mux.HandleFunc(method+" /api/agreements/{id}/work-plan", middleware.AuthMiddleware(handlers.WorkPlanHandler))
 	}

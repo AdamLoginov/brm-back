@@ -216,6 +216,38 @@ type EmployeeDocumentGroup struct {
 
 // --------- конец нового кода chat
 
+// Шаблоны общего раздела документов хранят оригинал DOCX.
+type WordMark struct {
+	XFrom     float64 `json:"xFrom"`
+	XTo       float64 `json:"xTo"`
+	YFrom     float64 `json:"yFrom"`
+	YTo       float64 `json:"yTo"`
+	AngleFrom float64 `json:"angleFrom"`
+	AngleTo   float64 `json:"angleTo"`
+}
+
+// Самостоятельная копия без внешнего ключа на редактируемый шаблон.
+type WordDocument struct {
+	gorm.Model
+	AuthorID uint   `gorm:"index;not null" json:"-"`
+	Name     string `json:"name"`
+	Template string `json:"template"`
+	WordID   uint   `gorm:"not null" json:"-"`
+}
+
+type WordTemplate struct {
+	gorm.Model
+	Name     string `json:"name"`
+	Author   string `json:"author"`
+	AuthorID uint   `json:"author_id"`
+	Original string `json:"original"`
+	WordID   uint   `json:"-"`
+	// Одно назначение для всех повторов поля, без значений пользователя.
+	Actions    map[string]string `gorm:"serializer:json;type:text" json:"actions"`
+	FieldNames map[string]string `gorm:"serializer:json;type:text" json:"field_names"`
+	Marks      map[string]WordMark `gorm:"serializer:json;type:text" json:"marks"`
+}
+
 // --------- новый код chat: единый реестр физических файлов
 type StoredFile struct {
 	gorm.Model
