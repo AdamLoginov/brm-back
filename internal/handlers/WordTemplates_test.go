@@ -18,6 +18,10 @@ import (
 )
 
 func TestWordTemplates(t *testing.T) {
+	if !validWordActions(map[string]string{"д1.1": "system.parts_numeric_full", "д2.2": "system.parts_words_short", "д2.3": "system.parts_words_full", "Д3.1": "system.parts_numeric_short"}) ||
+		validWordActions(map[string]string{"д1.4": "system.parts_numeric_short"}) {
+		t.Fatal("invalid date part validation")
+	}
 	root := t.TempDir()
 	t.Setenv("UPLOAD_ROOT", filepath.Join(root, "files"))
 	db, err := gorm.Open(sqlite.Open(filepath.Join(root, "test.db")), &gorm.Config{})
@@ -106,14 +110,16 @@ func TestWordTemplates(t *testing.T) {
 	update(1, map[string]string{}, 400)
 	mark["xTo"] = 2
 	update(1, map[string]string{"2": "user.password"}, 400)
+	update(1, map[string]string{"2": "system.row_number"}, 400)
 	names["6"] = "   "
 	update(1, map[string]string{"6": "system.date"}, 400)
 	names["6"] = " Дата удостоверения "
 	names["2"] = "Старая подпись пользователя"
-	update(1, map[string]string{"2": "user.surname", "6": "system.date", "7": "system.input", "8": "user.input", "photo:10": "employee.photo", "photo:11": "system.photo"}, 200)
+	update(1, map[string]string{"т1.1": "system.row_number", "2": "user.surname", "6": "system.date", "7": "system.input", "8": "user.input", "photo:10": "employee.photo", "photo:11": "system.photo"}, 200)
 	update(1, map[string]string{}, 409)
 	var stored models.WordTemplate
 	if err := db.First(&stored, item.ID).Error; err != nil || stored.Actions["2"] != "employee.surname" || stored.Actions["6"] != "system.date" ||
+		stored.Actions["т1.1"] != "system.row_number" ||
 		stored.Actions["7"] != "system.input" || stored.Actions["8"] != "system.input" ||
 		stored.Actions["photo:10"] != "employee.photo" || stored.Actions["photo:11"] != "system.photo" ||
 		stored.Marks["signature"].AngleFrom != -15 || stored.Marks["stamp"].XTo != 2 ||
@@ -201,8 +207,46 @@ func TestWordDocumentSnapshot(t *testing.T) {
 		t.Fatal(rows)
 	}
 	id := fmt.Sprint(rows[0].ID)
+	change := func(method string, user uint, file []byte) int {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		form.WriteField("name", "Updated")
+		form.WriteField("version", rows[0].UpdatedAt.Format("2006-01-02T15:04:05.999999999Z07:00"))
+		if file != nil {
+			part, err := form.CreateFormFile("word", "updated.docx")
+			if err != nil {
+				t.Fatal(err)
+			}
+			part.Write(file)
+		}
+		form.Close()
+		req := httptest.NewRequest(method, "/api/word-documents/"+id, &body)
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		req.SetPathValue("id", id)
+		res := httptest.NewRecorder()
+		serveDocuments(res, req, db, user)
+		if res.Code == 200 {
+			if err := json.Unmarshal(res.Body.Bytes(), &rows[0]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return res.Code
+	}
 	if !bytes.Equal(get(1, id).Body.Bytes(), doc) || get(2, id).Code != 404 || get(0, id).Code != 401 || get(2, "").Body.String() != "[]\n" {
 		t.Fatal("Проверьте сохранность копии и доступ")
+	}
+	if change("PUT", 2, nil) != 404 || change("DELETE", 2, nil) != 404 {
+		t.Fatal("foreign document access")
+	}
+	if change("PUT", 1, nil) != 200 || rows[0].Name != "Updated" || !bytes.Equal(get(1, id).Body.Bytes(), doc) {
+		t.Fatal("rename failed")
+	}
+	updated := wordSample("Updated")
+	if change("PUT", 1, updated) != 200 || !bytes.Equal(get(1, id).Body.Bytes(), updated) {
+		t.Fatal("replacement failed")
+	}
+	if change("DELETE", 1, nil) != 204 || get(1, id).Code != 404 {
+		t.Fatal("delete failed")
 	}
 }
 

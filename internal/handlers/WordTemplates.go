@@ -13,6 +13,7 @@ import (
 	"project/internal/middleware"
 	"project/internal/models"
 	"project/internal/service"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,9 @@ func readWordMarks(raw json.RawMessage, row *models.WordTemplate) bool {
 	return true
 }
 
+var wordTableKey = regexp.MustCompile(`(?i)^[тt][0-9]+\.[0-9]+$`)
+var wordDateKey = regexp.MustCompile(`(?i)^д[0-9]+\.[123]$`)
+
 func validWordActions(actions map[string]string) bool {
 	if len(actions) > 1000 {
 		return false
@@ -56,6 +60,14 @@ func validWordActions(actions map[string]string) bool {
 			continue
 		}
 		switch action {
+		case "system.parts_numeric_full", "system.parts_numeric_short", "system.parts_words_full", "system.parts_words_short":
+			if !wordDateKey.MatchString(name) {
+				return false
+			}
+		case "system.row_number":
+			if !wordTableKey.MatchString(name) {
+				return false
+			}
 		case "user.full_name", "user.surname", "user.name", "user.middle_name":
 			actions[name] = "employee." + strings.TrimPrefix(action, "user.")
 		case "user.input":

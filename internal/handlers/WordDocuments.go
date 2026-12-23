@@ -46,17 +46,35 @@ func serveDocuments(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 			http.NotFound(w, r)
 			return
 		}
-		path, err := service.FileLocation(db, &row.WordID, "")
-		if err != nil {
-			http.Error(w, "Файл не найден", 404)
+		switch r.Method {
+		case http.MethodDelete:
+			result := db.Where("author_id = ?", user).Delete(&row)
+			if result.Error != nil || result.RowsAffected != 1 {
+				http.Error(w, "Не удалось удалить документ", 409)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case http.MethodGet:
+			downloadWordDocument(w, r, db, row)
 			return
 		}
-		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": row.Name + ".docx"}))
-		http.ServeFile(w, r, path)
+	}
+	saveWordDocument(w, r, db, user, row)
+}
+
+func downloadWordDocument(w http.ResponseWriter, r *http.Request, db *gorm.DB, row models.WordDocument) {
+	path, err := service.FileLocation(db, &row.WordID, "")
+	if err != nil {
+		http.Error(w, "Файл не найден", 404)
 		return
 	}
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": row.Name + ".docx"}))
+	http.ServeFile(w, r, path)
+}
 
+func saveWordDocument(w http.ResponseWriter, r *http.Request, db *gorm.DB, user uint, row models.WordDocument) {
 	const limit = 32 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, limit+(1<<20))
 	if err := r.ParseMultipartForm(2 << 20); err != nil {
@@ -68,11 +86,16 @@ func serveDocuments(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 	version, dateErr := time.Parse(time.RFC3339Nano, r.FormValue("version"))
 	row.Name = strings.TrimSpace(r.FormValue("name"))
 	row.AuthorID = user
-	if err != nil || id == 0 || dateErr != nil || row.Name == "" || len([]rune(row.Name)) > 150 || strings.ContainsAny(row.Name, "/\\\r\n\x00") {
+	editing := r.Method == http.MethodPut
+	if (!editing && (err != nil || id == 0)) || dateErr != nil || row.Name == "" || len([]rune(row.Name)) > 150 || strings.ContainsAny(row.Name, "/\\\r\n\x00") {
 		http.Error(w, "Проверьте шаблон и название документа", 400)
 		return
 	}
 	file, header, err := r.FormFile("word")
+	if editing && errors.Is(err, http.ErrMissingFile) {
+		updateWordDocument(w, db, &row, version, nil)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Не передан документ", 400)
 		return
@@ -89,6 +112,10 @@ func serveDocuments(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 	}
 	if err = service.CheckWordTemplate(data); err != nil {
 		http.Error(w, err.Error(), 422)
+		return
+	}
+	if editing {
+		updateWordDocument(w, db, &row, version, data)
 		return
 	}
 	batch := &service.FileStorageBatch{}
@@ -117,6 +144,40 @@ func serveDocuments(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 	}
 	if err != nil {
 		http.Error(w, "Не удалось сохранить документ", 500)
+		return
+	}
+	batch.Commit()
+	workJSON(w, row)
+}
+
+func updateWordDocument(w http.ResponseWriter, db *gorm.DB, row *models.WordDocument, version time.Time, data []byte) {
+	batch := &service.FileStorageBatch{}
+	defer batch.Close()
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if !row.UpdatedAt.Equal(version) {
+			return gorm.ErrRecordNotFound
+		}
+		if data != nil {
+			word, err := batch.Save(tx, bytes.NewReader(data), row.Name+".docx", "word_document", row.AuthorID, func(id uint) string {
+				return fmt.Sprintf("word-documents/%d.docx", id)
+			})
+			if err != nil {
+				return err
+			}
+			row.WordID = word.ID
+		}
+		result := tx.Model(row).Where("author_id = ? AND updated_at = ?", row.AuthorID, row.UpdatedAt).
+			Select("Name", "WordID", "UpdatedAt").Updates(row)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.First(row, row.ID).Error
+	})
+	if err != nil {
+		http.Error(w, "Не удалось изменить документ. Обновите список и повторите попытку.", 409)
 		return
 	}
 	batch.Commit()
