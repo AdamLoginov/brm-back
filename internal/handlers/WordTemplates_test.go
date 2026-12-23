@@ -97,7 +97,7 @@ func TestWordTemplates(t *testing.T) {
 			t.Fatal(res.Code, res.Body.String())
 		}
 	}
-	update(2, map[string]string{}, 403)
+	update(0, map[string]string{}, 401)
 	update(1, map[string]string{"photo:10": "system.input"}, 400)
 	update(1, map[string]string{"10": "employee.photo"}, 400)
 	mark["angleFrom"] = 16
@@ -131,7 +131,7 @@ func TestWordTemplates(t *testing.T) {
 		t.Fatal(stored.FieldNames)
 	}
 	names = map[string]string{}
-	update(1, map[string]string{}, 200)
+	update(2, map[string]string{}, 200)
 	var cleared models.WordTemplate
 	if err := db.First(&cleared, item.ID).Error; err != nil || len(cleared.Actions) != 0 || len(cleared.FieldNames) != 0 || cleared.WordID != stored.WordID {
 		t.Fatal(cleared, err)
@@ -141,8 +141,8 @@ func TestWordTemplates(t *testing.T) {
 	}
 	call("GET", "", "", "", 1, 200)
 	call("GET", "/"+id, id, "", 1, 200)
-	call("DELETE", "/"+id, id, "", 2, 403)
-	call("PUT", "/"+id, id, "", 2, 403)
+	call("DELETE", "/"+id, id, "", 0, 401)
+	call("PUT", "/"+id, id, "", 0, 401)
 	doc = []byte("replacement")
 	call("PUT", "/"+id, id, "", 1, 422)
 	path, err := service.FileLocation(db, &stored.WordID, "")
@@ -158,11 +158,11 @@ func TestWordTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc = wordSample("replacement")
-	call("PUT", "/"+id, id, "", 1, 200)
+	call("PUT", "/"+id, id, "", 2, 200)
 	if !bytes.Equal(call("GET", "/"+id+"/word", id, "word", 1, 200).Body.Bytes(), doc) {
 		t.Fatal("замена")
 	}
-	call("DELETE", "/"+id, id, "", 1, 204)
+	call("DELETE", "/"+id, id, "", 2, 204)
 	call("GET", "/"+id+"/word", id, "word", 1, 404)
 	request := func(method, suffix string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/word-documents/"+fmt.Sprint(snapshot.ID)+suffix, nil)

@@ -108,7 +108,7 @@ func validWordFieldNames(names, actions map[string]string) bool {
 	return true
 }
 
-// Общий список доступен авторизованным пользователям. Менять и удалять может автор.
+// Все авторизованные пользователи могут управлять общими шаблонами.
 func WordTemplates(w http.ResponseWriter, r *http.Request) {
 	serveTemplates(w, r, database.ForRequest(r), middleware.CurrentUserID(r))
 }
@@ -129,10 +129,6 @@ func serveTemplates(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 		id, err := strconv.ParseUint(raw, 10, 64)
 		if err != nil || id == 0 || db.First(&row, uint(id)).Error != nil {
 			http.Error(w, "Шаблон не найден", 404)
-			return
-		}
-		if r.Method != "GET" && r.Method != "HEAD" && row.AuthorID != user {
-			http.Error(w, "Изменять шаблон может только его автор", 403)
 			return
 		}
 	}
