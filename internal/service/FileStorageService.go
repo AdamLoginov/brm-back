@@ -264,11 +264,15 @@ func FileLocation(tx *gorm.DB, storedID *uint, legacy string) (string, error) {
 }
 
 func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.EmployeeCard, category models.CategoryEmployeeDocument, original string, reader io.Reader, author uint, expiry ...string) (*models.EmployeeDocuments, error) {
+	return UploadEmployeeDocument(tx, b, employee, category, original, reader, author, false, expiry...)
+}
+
+func UploadEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.EmployeeCard, category models.CategoryEmployeeDocument, original string, reader io.Reader, author uint, caution bool, expiry ...string) (*models.EmployeeDocuments, error) {
 	date, err := documentExpiry(category, expiry)
 	if err != nil {
 		return nil, err
 	}
-	doc := models.EmployeeDocuments{ExpiresOn: date, EmployeeCardID: employee.ID, CategoryEmployeeDocumentID: category.ID, FileName: original}
+	doc := models.EmployeeDocuments{Caution: caution, ExpiresOn: date, EmployeeCardID: employee.ID, CategoryEmployeeDocumentID: category.ID, FileName: original}
 	if err := tx.Create(&doc).Error; err != nil {
 		return nil, err
 	}
@@ -288,6 +292,10 @@ func SaveEmployeeDocument(tx *gorm.DB, b *FileStorageBatch, employee models.Empl
 
 // новый код chat: смена категории одного документа с сохранением его ID.
 func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint, expiry ...string) error {
+	return UpdateEmployeeDocument(db, id, categoryID, author, nil, expiry...)
+}
+
+func UpdateEmployeeDocument(db *gorm.DB, id, categoryID, author uint, caution *bool, expiry ...string) error {
 	FileStorageMutex.Lock()
 	defer FileStorageMutex.Unlock()
 	batch := &FileStorageBatch{}
@@ -306,8 +314,15 @@ func ChangeEmployeeDocumentCategory(db *gorm.DB, id, categoryID, author uint, ex
 		if err != nil {
 			return err
 		}
+		changes := map[string]any{}
+		if caution != nil && doc.Caution != *caution {
+			changes["caution"] = *caution
+		}
 		if date != doc.ExpiresOn {
-			if err := tx.Model(&doc).Updates(map[string]any{"expires_on": date, "reminded_for": ""}).Error; err != nil {
+			changes["expires_on"], changes["reminded_for"] = date, ""
+		}
+		if len(changes) > 0 {
+			if err := tx.Model(&doc).Updates(changes).Error; err != nil {
 				return err
 			}
 		}

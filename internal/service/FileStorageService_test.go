@@ -146,12 +146,22 @@ func TestChangeEmployeeDocumentCategory(t *testing.T) {
 	}
 	batch := &FileStorageBatch{}
 	defer batch.Close()
-	doc, err := SaveEmployeeDocument(db, batch, employee, category, "пример.pdf", strings.NewReader("document"), 1)
+	doc, err := UploadEmployeeDocument(db, batch, employee, category, "пример.pdf", strings.NewReader("document"), 1, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	batch.Commit()
 	old := doc.FilePath
+	if err := db.First(doc, doc.ID).Error; err != nil || !doc.Caution {
+		t.Fatal("caution flag missing after upload", err)
+	}
+	off := false
+	if err := UpdateEmployeeDocument(db, doc.ID, category.ID, 1, &off); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.First(doc, doc.ID).Error; err != nil || doc.Caution || doc.FilePath != old {
+		t.Fatal("caution change failed", err)
+	}
 	target, err := StoragePath(EmployeeDocumentKey(employee, photo, *doc))
 	if err != nil {
 		t.Fatal(err)

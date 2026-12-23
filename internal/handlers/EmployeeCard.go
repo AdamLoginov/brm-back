@@ -213,7 +213,7 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 		if err := tx.First(&category, categoryID).Error; err != nil {
 			return err
 		}
-		_, err := service.SaveEmployeeDocument(tx, batch, employee, category, header.Filename, file, middleware.CurrentUserID(r), r.FormValue("expires_on"))
+		_, err := service.UploadEmployeeDocument(tx, batch, employee, category, header.Filename, file, middleware.CurrentUserID(r), r.FormValue("caution") == "true", r.FormValue("expires_on"))
 		return err
 	})
 	if err != nil {
@@ -243,6 +243,7 @@ func CreateEmployeeCardDocumentHandler(w http.ResponseWriter, r *http.Request) {
 func UpdateEmployeeCardDocumentCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	var input struct {
+		Caution    *bool  `json:"caution"`
 		ExpiresOn  string `json:"expires_on"`
 		CategoryID uint   `json:"category_employee_document_id"`
 	}
@@ -257,7 +258,7 @@ func UpdateEmployeeCardDocumentCategoryHandler(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Выберите категорию", 400)
 		return
 	}
-	err = service.ChangeEmployeeDocumentCategory(database.ForRequest(r), uint(id), input.CategoryID, middleware.CurrentUserID(r), input.ExpiresOn)
+	err = service.UpdateEmployeeDocument(database.ForRequest(r), uint(id), input.CategoryID, middleware.CurrentUserID(r), input.Caution, input.ExpiresOn)
 	if errors.Is(err, service.ErrDocumentExpiry) {
 		http.Error(w, err.Error(), 400)
 		return

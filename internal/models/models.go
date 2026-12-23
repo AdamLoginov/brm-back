@@ -279,6 +279,7 @@ type StoredFile struct {
 // --------- конец нового кода chat
 
 type EmployeeDocuments struct {
+	Caution     bool   `gorm:"not null;default:false" json:"caution"`
 	ExpiresOn   string `gorm:"index" json:"expires_on"`
 	RemindedFor string `json:"-"` // дата, для которой уже создана задача
 	gorm.Model

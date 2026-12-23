@@ -85,7 +85,7 @@ func TestWordTemplates(t *testing.T) {
 	}
 	names := map[string]string{}
 	mark := map[string]any{"xFrom": -2, "xTo": 2, "yFrom": -1, "yTo": 1, "angleFrom": -15, "angleTo": 15}
-	marks := map[string]any{"signature": mark, "stamp": mark}
+	marks := map[string]any{"signature": mark, "stamp": mark, "stamp1": mark, "stamp2": mark, "signature2": mark}
 	update := func(user uint, actions map[string]string, status int) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]any{"version": item.UpdatedAt, "actions": actions, "field_names": names, "marks": marks})
@@ -98,6 +98,9 @@ func TestWordTemplates(t *testing.T) {
 		}
 	}
 	update(0, map[string]string{}, 401)
+	marks["stampX"] = mark
+	update(1, map[string]string{}, 400)
+	delete(marks, "stampX")
 	update(1, map[string]string{"photo:10": "system.input"}, 400)
 	update(1, map[string]string{"10": "employee.photo"}, 400)
 	mark["angleFrom"] = 16
@@ -123,6 +126,7 @@ func TestWordTemplates(t *testing.T) {
 		stored.Actions["7"] != "system.input" || stored.Actions["8"] != "system.input" ||
 		stored.Actions["photo:10"] != "employee.photo" || stored.Actions["photo:11"] != "system.photo" ||
 		stored.Marks["signature"].AngleFrom != -15 || stored.Marks["stamp"].XTo != 2 ||
+		stored.Marks["stamp1"].AngleTo != 15 || stored.Marks["stamp2"].XTo != 2 || stored.Marks["signature2"].YFrom != -1 ||
 		stored.Marks["signature"].YFrom != -1 || stored.Marks["stamp"].AngleTo != 15 {
 		t.Fatal(stored, err)
 	}

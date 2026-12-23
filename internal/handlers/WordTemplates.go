@@ -22,7 +22,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// Разрешены только известные действия, без произвольных имён столбцов БД.
+var wordMarkKey = regexp.MustCompile(`^(signature|stamp)[0-9]*$`)
 func readWordMarks(raw json.RawMessage, row *models.WordTemplate) bool {
 	if len(raw) == 0 {
 		return true
@@ -32,7 +32,7 @@ func readWordMarks(raw json.RawMessage, row *models.WordTemplate) bool {
 		return false
 	}
 	for kind, m := range marks {
-		if (kind != "signature" && kind != "stamp") ||
+		if !wordMarkKey.MatchString(kind) ||
 			m.XFrom > m.XTo || m.YFrom > m.YTo ||
 			m.AngleFrom < -180 || m.AngleTo > 180 || m.AngleFrom > m.AngleTo {
 			return false

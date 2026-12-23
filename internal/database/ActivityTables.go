@@ -145,6 +145,7 @@ func buildActivityTables() []ActivityTable {
 			field("category_name", "Наименование"), ref("group_id", "Надкатегория", "employee_document_groups")),
 		table("employee_documents", "Документ сотрудника",
 			employee, field("document_name", "Название документа"), flag("document_real", "Оригинал документа"),
+			flag("caution", "Осторожно"),
 			ref("category_employee_document_id", "Категория", "category_employee_documents"), fileName, fileSize, mime, storedFile),
 		table("stored_files", "Загруженный файл",
 			field("original_name", "Имя файла"), field("size", "Размер файла, байт"), mime,
