@@ -203,6 +203,7 @@ func serveTemplates(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 			http.Error(w, "Не удалось удалить шаблон", 409)
 			return
 		}
+		collectWordFile(db, row.WordID, true)
 		w.WriteHeader(204)
 		return
 	}
@@ -259,6 +260,7 @@ func serveTemplates(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 	}
 	batch := &service.FileStorageBatch{}
 	defer batch.Close()
+	previousWord := row.WordID
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if row.ID == 0 {
 			var author models.User
@@ -292,5 +294,6 @@ func serveTemplates(w http.ResponseWriter, r *http.Request, db *gorm.DB, user ui
 		return
 	}
 	batch.Commit()
+	collectWordFile(db, previousWord, true)
 	reply(row)
 }

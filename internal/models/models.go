@@ -233,6 +233,22 @@ type WordDocument struct {
 	Name     string `json:"name"`
 	Template string `json:"template"`
 	WordID   uint   `gorm:"not null" json:"-"`
+	// Immutable file version, independent of the current template record.
+	SourceWordID uint   `gorm:"index" json:"-"`
+	FormState    string `gorm:"type:text" json:"-"`
+}
+
+// Immutable image versions shared by documents with identical photo bytes.
+type WordPhoto struct {
+	ID     uint   `gorm:"primaryKey"`
+	Digest string `gorm:"uniqueIndex;not null"`
+	Data   []byte `gorm:"not null" json:"-"`
+}
+
+type WordPhotoLink struct {
+	DocumentID uint `gorm:"primaryKey;autoIncrement:false"`
+	Slot       int  `gorm:"primaryKey;autoIncrement:false"`
+	PhotoID    uint `gorm:"index;not null"`
 }
 
 type WordTemplate struct {

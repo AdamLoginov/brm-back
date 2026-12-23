@@ -13,7 +13,13 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("PUT /api/company", middleware.AuthMiddleware(handlers.Company))
 	mux.HandleFunc("GET /api/payment-calendar", middleware.AuthMiddleware(handlers.PaymentCalendar))
 	mux.HandleFunc("POST /api/payment-calendar", middleware.AuthMiddleware(handlers.PaymentCalendar))
-	for _, route := range []string{"GET /api/word-documents", "POST /api/word-documents", "GET /api/word-documents/{id}/word", "PUT /api/word-documents/{id}", "DELETE /api/word-documents/{id}"} {
+	for _, route := range []string{
+		"GET /api/word-documents", "POST /api/word-documents", "GET /api/word-documents/{id}/word",
+		"PUT /api/word-documents/{id}", "DELETE /api/word-documents/{id}",
+		"GET /api/word-documents/{id}/edit", "GET /api/word-documents/{id}/source",
+		"GET /api/word-documents/{id}/photos/{slot}",
+		"POST /api/word-documents/{id}/copy",
+	} {
 		mux.HandleFunc(route, middleware.AuthMiddleware(handlers.WordDocuments))
 	}
 	mux.HandleFunc("PATCH /api/word-templates/{id}/actions", middleware.AuthMiddleware(handlers.WordTemplates))

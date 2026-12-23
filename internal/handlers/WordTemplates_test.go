@@ -30,7 +30,7 @@ func TestWordTemplates(t *testing.T) {
 	}
 	sql, _ := db.DB()
 	defer sql.Close()
-	if err := db.AutoMigrate(&models.WordTemplate{}, &models.StoredFile{}, &models.User{}); err != nil {
+	if err := db.AutoMigrate(&models.WordTemplate{}, &models.WordDocument{}, &models.WordPhoto{}, &models.WordPhotoLink{}, &models.StoredFile{}, &models.User{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&models.User{Login: "test"}).Error; err != nil {
@@ -145,6 +145,18 @@ func TestWordTemplates(t *testing.T) {
 	call("PUT", "/"+id, id, "", 2, 403)
 	doc = []byte("replacement")
 	call("PUT", "/"+id, id, "", 1, 422)
+	path, err := service.FileLocation(db, &stored.WordID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := models.WordDocument{AuthorID: 1, SourceWordID: stored.WordID, FormState: `{"version":2}`}
+	if err := db.Create(&snapshot).Error; err != nil {
+		t.Fatal(err)
+	}
 	doc = wordSample("replacement")
 	call("PUT", "/"+id, id, "", 1, 200)
 	if !bytes.Equal(call("GET", "/"+id+"/word", id, "word", 1, 200).Body.Bytes(), doc) {
@@ -152,6 +164,22 @@ func TestWordTemplates(t *testing.T) {
 	}
 	call("DELETE", "/"+id, id, "", 1, 204)
 	call("GET", "/"+id+"/word", id, "word", 1, 404)
+	request := func(method, suffix string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/word-documents/"+fmt.Sprint(snapshot.ID)+suffix, nil)
+		req.SetPathValue("id", fmt.Sprint(snapshot.ID))
+		res := httptest.NewRecorder()
+		serveDocuments(res, req, db, 1)
+		return res
+	}
+	if !bytes.Equal(request("GET", "/source").Body.Bytes(), original) {
+		t.Fatal("template replaced in an existing document")
+	}
+	if request("DELETE", "").Code != 204 {
+		t.Fatal("delete old version")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("old template was not released")
+	}
 }
 
 func TestWordDocumentSnapshot(t *testing.T) {
@@ -163,23 +191,39 @@ func TestWordDocumentSnapshot(t *testing.T) {
 	}
 	sql, _ := db.DB()
 	defer sql.Close()
-	if err := db.AutoMigrate(&models.WordTemplate{}, &models.WordDocument{}, &models.StoredFile{}, &models.User{}); err != nil {
+	if err := db.AutoMigrate(&models.WordPhoto{}, &models.WordPhotoLink{}, &models.WordTemplate{}, &models.WordDocument{}, &models.StoredFile{}, &models.User{}); err != nil {
 		t.Fatal(err)
 	}
-	template := models.WordTemplate{Name: "Высота", AuthorID: 1}
+	original := wordSample("{{1}}")
+	batch := &service.FileStorageBatch{}
+	defer batch.Close()
+	source, err := batch.Save(db, bytes.NewReader(original), "source.docx", "word_template", 1, func(id uint) string {
+		return fmt.Sprintf("word-templates/%d.docx", id)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.Commit()
+	template := models.WordTemplate{Name: "Высота", AuthorID: 1, WordID: source.ID}
 	if err := db.Create(&template).Error; err != nil {
 		t.Fatal(err)
 	}
-	doc := wordSample("Иванов 01.02.2026")
+	photo := []byte("\x89PNG\r\n\x1a\nversion1")
+	const state = `{"version":2,"photos":["photo:1"],"values":{"1":"example"},"template":{}}`
+	sourcePath, err := service.StoragePath(source.StorageKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	create := func(version string, status int) {
 		t.Helper()
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
-		file, _ := form.CreateFormFile("word", "copy.docx")
-		file.Write(doc)
+		file, _ := form.CreateFormFile("photos", "photo.png")
+		file.Write(photo)
 		form.WriteField("template_id", fmt.Sprint(template.ID))
 		form.WriteField("version", version)
 		form.WriteField("name", "Копия")
+		form.WriteField("state", state)
 		form.Close()
 		req := httptest.NewRequest("POST", "/api/word-documents", &body)
 		req.Header.Set("Content-Type", form.FormDataContentType())
@@ -191,10 +235,36 @@ func TestWordDocumentSnapshot(t *testing.T) {
 	}
 	version := template.UpdatedAt.Format("2006-01-02T15:04:05.999999999Z07:00")
 	create(version, 200)
+	var count int64
+	db.Model(&models.WordPhoto{}).Count(&count)
+	if count != 1 {
+		t.Fatal("duplicate photos")
+	}
+	db.Model(&models.StoredFile{}).Where("kind = ?", "word_document").Count(&count)
+	if count != 0 {
+		t.Fatal("unexpected generated docx")
+	}
 	db.Model(&template).Update("name", "Другой")
 	create(version, 409)
-	db.Delete(&template)
+	remove := httptest.NewRequest("DELETE", "/api/word-templates/"+fmt.Sprint(template.ID), nil)
+	remove.SetPathValue("id", fmt.Sprint(template.ID))
+	res := httptest.NewRecorder()
+	serveTemplates(res, remove, db, 1)
+	if res.Code != 204 || db.Model(&models.WordTemplate{}).Count(&count).Error != nil || count != 0 {
+		t.Fatal("template still visible")
+	}
 	create(version, 409)
+	duplicate := func(user, sourceID uint) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/word-documents/"+fmt.Sprint(sourceID)+"/copy", nil)
+		req.SetPathValue("id", fmt.Sprint(sourceID))
+		res := httptest.NewRecorder()
+		serveDocuments(res, req, db, user)
+		return res
+	}
+	var first models.WordDocument
+	if err := db.First(&first).Error; err != nil || duplicate(2, first.ID).Code != 404 || duplicate(1, first.ID).Code != 200 {
+		t.Fatal("copy after template deletion failed", err)
+	}
 	get := func(user uint, id string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/api/word-documents", nil)
 		req.SetPathValue("id", id)
@@ -203,17 +273,37 @@ func TestWordDocumentSnapshot(t *testing.T) {
 		return res
 	}
 	var rows []models.WordDocument
-	if json.Unmarshal(get(1, "").Body.Bytes(), &rows) != nil || len(rows) != 1 || rows[0].Template != "Высота" {
+	if json.Unmarshal(get(1, "").Body.Bytes(), &rows) != nil || len(rows) != 2 || rows[0].Template != "Высота" {
 		t.Fatal(rows)
 	}
 	id := fmt.Sprint(rows[0].ID)
+	if rows[0].Name != "Копия (копия)" || rows[1].Name != "Копия" || rows[0].ID == rows[1].ID {
+		t.Fatal("copy name or identity", rows)
+	}
+	editor := func(user uint, suffix string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/api/word-documents/"+id+"/"+suffix, nil)
+		if suffix == "photos/0" {
+			req.SetPathValue("slot", "0")
+		}
+		req.SetPathValue("id", id)
+		res := httptest.NewRecorder()
+		serveDocuments(res, req, db, user)
+		return res
+	}
+	if editor(2, "photos/0").Code != 404 || !bytes.Equal(editor(1, "photos/0").Body.Bytes(), photo) || editor(2, "edit").Code != 404 || editor(2, "source").Code != 404 ||
+		!bytes.Equal(editor(1, "source").Body.Bytes(), original) ||
+		!bytes.Contains(editor(1, "edit").Body.Bytes(), []byte("example")) ||
+		bytes.Contains(get(1, "").Body.Bytes(), []byte("example")) {
+		t.Fatal("document state access")
+	}
 	change := func(method string, user uint, file []byte) int {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		form.WriteField("name", "Updated")
 		form.WriteField("version", rows[0].UpdatedAt.Format("2006-01-02T15:04:05.999999999Z07:00"))
 		if file != nil {
-			part, err := form.CreateFormFile("word", "updated.docx")
+			form.WriteField("state", state)
+			part, err := form.CreateFormFile("photos", "updated.png")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,21 +322,61 @@ func TestWordDocumentSnapshot(t *testing.T) {
 		}
 		return res.Code
 	}
-	if !bytes.Equal(get(1, id).Body.Bytes(), doc) || get(2, id).Code != 404 || get(0, id).Code != 401 || get(2, "").Body.String() != "[]\n" {
-		t.Fatal("Проверьте сохранность копии и доступ")
-	}
-	if change("PUT", 2, nil) != 404 || change("DELETE", 2, nil) != 404 {
+	if change("PUT", 2, photo) != 404 || change("DELETE", 2, nil) != 404 {
 		t.Fatal("foreign document access")
 	}
-	if change("PUT", 1, nil) != 200 || rows[0].Name != "Updated" || !bytes.Equal(get(1, id).Body.Bytes(), doc) {
-		t.Fatal("rename failed")
-	}
-	updated := wordSample("Updated")
-	if change("PUT", 1, updated) != 200 || !bytes.Equal(get(1, id).Body.Bytes(), updated) {
-		t.Fatal("replacement failed")
+	updated := append(append([]byte{}, photo...), 2)
+	if change("PUT", 1, updated) != 200 || !bytes.Equal(editor(1, "photos/0").Body.Bytes(), updated) {
+		t.Fatal("update failed")
 	}
 	if change("DELETE", 1, nil) != 204 || get(1, id).Code != 404 {
 		t.Fatal("delete failed")
+	}
+	id = fmt.Sprint(rows[1].ID)
+	if !bytes.Equal(editor(1, "photos/0").Body.Bytes(), photo) || !bytes.Equal(editor(1, "source").Body.Bytes(), original) {
+		t.Fatal("old versions lost")
+	}
+	if change("DELETE", 1, nil) != 204 {
+		t.Fatal("last delete failed")
+	}
+	if _, err := os.Stat(sourcePath); !os.IsNotExist(err) {
+		t.Fatal("unused template remains on disk")
+	}
+	for _, model := range []any{&models.WordPhoto{}, &models.WordPhotoLink{}, &models.WordTemplate{}, &models.WordDocument{}, &models.StoredFile{}} {
+		if err := db.Unscoped().Model(model).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("orphaned %T: %d %v", model, count, err)
+		}
+	}
+
+	// Documents saved before form snapshots remain standalone Word files.
+	legacy := wordSample("Legacy")
+	oldBatch := &service.FileStorageBatch{}
+	defer oldBatch.Close()
+	file, err := oldBatch.Save(db, bytes.NewReader(legacy), "old.docx", "word_document", 1, func(id uint) string {
+		return fmt.Sprintf("word-documents/%d.docx", id)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldBatch.Commit()
+	old := models.WordDocument{AuthorID: 1, WordID: file.ID, Name: "Legacy"}
+	if err := db.Create(&old).Error; err != nil {
+		t.Fatal(err)
+	}
+	id, rows[0] = fmt.Sprint(old.ID), old
+	var legacyCopy models.WordDocument
+	if err := json.Unmarshal(duplicate(1, old.ID).Body.Bytes(), &legacyCopy); err != nil || legacyCopy.Name != "Legacy (копия)" {
+		t.Fatal("legacy copy failed", err)
+	}
+	if change("PUT", 1, nil) != 200 || !bytes.Equal(editor(1, "word").Body.Bytes(), legacy) || editor(2, "word").Code != 404 {
+		t.Fatal("legacy download or rename failed")
+	}
+	if change("DELETE", 1, nil) != 204 || editor(1, "word").Code != 404 {
+		t.Fatal("legacy delete failed")
+	}
+	id = fmt.Sprint(legacyCopy.ID)
+	if !bytes.Equal(editor(1, "word").Body.Bytes(), legacy) {
+		t.Fatal("legacy copy lost its file")
 	}
 }
 

@@ -56,6 +56,8 @@ func InitDB() {
 		&models.FinAccount{}, &models.FinCategory{}, &models.FinPlan{}, &models.FinSeries{},
 		&models.FinException{}, &models.FinPayment{}, &models.FinAdjustment{}, &models.FinFile{},
 		&models.WordDocument{},
+		&models.WordPhoto{},
+		&models.WordPhotoLink{},
 		&models.StoredFile{}, // новый код chat: реестр файлов
 		&models.SystemNotificationRule{},
 		&models.Notification{},                         // новый код chat: уведомления задач
