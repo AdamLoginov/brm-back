@@ -10,6 +10,11 @@ import (
 
 func TestDescribeActivity(t *testing.T) {
 	tests := []struct{ pattern, url, action, object string }{
+		{"POST /api/word-preview", "/api/word-preview", "", ""},
+		{"POST /api/word-documents/{id}/copy", "/api/word-documents/4/copy", "create", "Копия документа Word № 4"},
+		{"PATCH /api/word-templates/{id}/actions", "/api/word-templates/8/actions", "update", "Настройки шаблона Word № 8"},
+		{"PUT /api/agreements/{id}/work-plan", "/api/agreements/7/work-plan", "update", "План работ · договор № 7"},
+		{"POST /api/agreements/{id}/work-orders/labels", "/api/agreements/7/work-orders/labels", "update", "Перечень работ · договор № 7"},
 		{"POST /api/employeescard/create", "/api/employeescard/create?login=private", "create", "Карточка сотрудника"},
 		{"POST /api/employee-specializations/{id}", "/api/employee-specializations/14", "update", "Специализация № 14"},
 		{"PATCH /api/agreements/{id}/warehouse/{materialId}", "/api/agreements/7/warehouse/4", "update", "Материал склада № 4 · договор № 7"},

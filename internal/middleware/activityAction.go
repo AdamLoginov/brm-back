@@ -11,6 +11,23 @@ import (
 
 // Ключ — шаблон ServeMux. Содержимое форм, query-параметры и произвольные части URL в журнал не передаются.
 var activityRoutes = map[string]struct{ action, object string }{
+	"POST /api/word-templates":                       {"create", "Шаблон Word"},
+	"PUT /api/word-templates/{id}":                   {"update", "Шаблон Word № {id}"},
+	"PATCH /api/word-templates/{id}/actions":         {"update", "Настройки шаблона Word № {id}"},
+	"DELETE /api/word-templates/{id}":                {"delete", "Шаблон Word № {id}"},
+	"POST /api/word-documents":                       {"create", "Документ Word"},
+	"POST /api/word-documents/{id}/copy":             {"create", "Копия документа Word № {id}"},
+	"PUT /api/word-documents/{id}":                   {"update", "Документ Word № {id}"},
+	"DELETE /api/word-documents/{id}":                {"delete", "Документ Word № {id}"},
+	"PUT /api/agreements/{id}/work-plan":             {"update", "План работ"},
+	"POST /api/agreements/{id}/work-orders/labels":   {"update", "Перечень работ"},
+	"PUT /api/users/{id}/access":                     {"update", "Права пользователя № {id}"},
+	"PUT /api/system/notifications":                  {"update", "Настройки уведомлений"},
+	"PUT /api/supplier/{id}":                         {"update", "Поставщик № {id}"},
+	"PUT /api/supplier/{id}/manager/{managerId}":     {"update", "Контакт поставщика, запись № {managerId}"},
+	"PUT /api/employeescard/document/category/{id}/name": {"update", "Категория документов № {id}"},
+	"PUT /api/employeescard/document/reclassify/{id}":    {"update", "Документ сотрудника № {id}"},
+	"PUT /api/agreements/{id}/timesheetmonth/{monthId}/accruals/rate": {"update", "Ставка за смену в табеле № {monthId}"},
 	"PUT /api/company": {"update", "Компания"},
 	"POST /api/payment-calendar": {"update", "Платёжный календарь"},
 	"POST /api/agreements/{id}/work-orders/acts/{actId}/refresh": {"update","Акт выполненных работ"}, // новый код chat

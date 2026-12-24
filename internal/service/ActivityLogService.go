@@ -152,6 +152,15 @@ func ReadActivityEntries(db *gorm.DB, before uint, limit, offset int, countAll b
 			} // новый код chat
 			state := states[log.ID]
 			heading := database.PublicActivityHeading(log.Object)
+			switch heading {
+			case "Удаление уведомления", "Отметка о прочтении уведомления", "Отметка о прочтении всех уведомлений":
+				// Содержимое личных уведомлений остаётся закрытым.
+				state.sawRaw = false
+			case "Копия документа Word", "Настройки шаблона Word", "Платёжный календарь", "Перечень работ", "Группа работ в книге", "Права пользователя", "Ставка за смену в табеле":
+				if state.first != nil && heading != state.first.Object {
+					state.first.Object = heading + " · " + state.first.Object
+				}
+			}
 			if state.first != nil {
 				heading = state.first.Object
 			} else if state.sawRaw || heading == "" {

@@ -48,7 +48,7 @@ func publicActivityTables() map[string]publicActivityTable {
 			// появляется только у значения, уже преобразованного в название.
 			reference := field.Reference != ""
 			if field.Hidden || strings.Contains(field.Label, "№") ||
-				!reference && (privateActivityColumns[field.Name] || strings.HasSuffix(field.Name, "_id") || strings.HasSuffix(field.Name, "_ids")) {
+				!reference && field.Format != "change_only" && (privateActivityColumns[field.Name] || strings.HasSuffix(field.Name, "_id") || strings.HasSuffix(field.Name, "_ids")) {
 				continue
 			}
 			table.fields[field.Label] = field
@@ -86,6 +86,9 @@ func publicActivityObject(raw string) (publicActivityTable, string, bool) {
 // В пользовательских названиях и значениях эта обработка номеров не используется.
 var routeActivityID = regexp.MustCompile(` № (?:[0-9]+|—)`)
 var publicRouteHeadings = map[string]bool{
+	"Удаление уведомления": true, "Отметка о прочтении уведомления": true, "Отметка о прочтении всех уведомлений": true,
+	"Копия документа Word": true, "Настройки шаблона Word": true, "Платёжный календарь": true,
+	"Перечень работ": true, "Группа работ в книге": true, "Ставка за смену в табеле": true,
 	"Задача": true, "Статус задачи": true, "Работа в книге наряд-заданий": true,
 	"Импорт журнала в книгу": true, "Смена книги наряд-заданий": true, "Поступление материала": true,
 	"Контакт": true, "Специализация сотрудника": true, "Группа категорий документов": true,
@@ -124,6 +127,9 @@ var publicActivityOptions = map[string]map[string]string{
 }
 
 func publicActivityValue(table string, field ActivityField, value *string) *string {
+	if field.Format == "change_only" && value != nil && *value != "Изменено" {
+		return nil
+	}
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return nil
 	}

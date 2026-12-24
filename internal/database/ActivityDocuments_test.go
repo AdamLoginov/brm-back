@@ -9,6 +9,46 @@ import (
 	"project/internal/models"
 )
 
+func TestWordActivityPrivacy(t *testing.T) {
+	db := activityTestDB(t)
+	if err := db.AutoMigrate(&models.WordDocument{}, &models.WordTemplate{}); err != nil {
+		t.Fatal(err)
+	}
+	err := WithActivityCapture(db, ActivityTables(), func(tx *gorm.DB) error {
+		for _, query := range []string{
+			`INSERT INTO word_templates(name,word_id,actions) VALUES('Протокол',1,'{}')`,
+			`UPDATE word_templates SET actions='{"secret":"private"}'`,
+			`INSERT INTO word_documents(name,template,word_id,form_state,author_id) VALUES('Документ','Протокол',1,'secret',1)`,
+			`UPDATE word_documents SET form_state='private'`,
+			`UPDATE word_documents SET deleted_at=CURRENT_TIMESTAMP`,
+		} {
+			if err := tx.Exec(query).Error; err != nil {
+				return err
+			}
+		}
+		return SaveActivityChanges(tx, 1)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes []models.ActivityChange
+	if err := db.Find(&changes).Error; err != nil || len(changes) != 5 {
+		t.Fatalf("changes=%d err=%v", len(changes), err)
+	}
+	for _, change := range changes {
+		if _, ok := PublicActivityChange(change); !ok {
+			t.Errorf("missing change: %s %s", change.Object, change.Action)
+		}
+		for _, field := range change.Fields {
+			for _, value := range []*string{field.Before, field.After} {
+				if value != nil && (strings.Contains(*value, "secret") || strings.Contains(*value, "private")) {
+					t.Fatal("document data leaked to journal")
+				}
+			}
+		}
+	}
+}
+
 func TestDocumentActivityCapture(t *testing.T) {
 	db := activityTestDB(t)
 	if err := db.AutoMigrate(&models.WorkStatementDocument{}, &models.CompletedWorkAct{}, &models.TransferAct{}, &models.ActSignerSettings{}, &models.TransferSignerSettings{}); err != nil {

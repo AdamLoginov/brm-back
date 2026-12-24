@@ -168,7 +168,13 @@ func activityInsertSQL(table ActivityTable, id, action string, schema map[string
 	projections := make([]string, 0, len(table.Fields))
 	for _, field := range table.Fields {
 		before, after := "NULL", "NULL"
-		if !field.Hidden {
+		if field.Format == "change_only" {
+			// Сравниваем исходные значения в триггере, не копируем содержимое в журнал.
+			if action != "update" {
+				continue
+			}
+			after = sqlText("Изменено")
+		} else if !field.Hidden {
 			if action != "create" {
 				before = activityVisibleValue(table, field, "OLD.", schema)
 			}
