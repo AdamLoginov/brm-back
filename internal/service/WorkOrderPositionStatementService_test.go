@@ -96,11 +96,11 @@ func TestAllWorkPositionStatements(t *testing.T) {
 		}
 		sheet := file.GetSheetName(0)
 		name, _ := file.GetCellValue(sheet, "B14")
-		hours, _ := file.GetCellValue(sheet, "E14")
-		if i == 0 && (name != "Монтаж" || hours != "12 чел. час") {
+		hours, _ := file.GetCellValue(sheet, "F14")
+		if i == 0 && (name != "Монтаж" || hours != "12") {
 			t.Fatal(name, hours)
 		}
-		if i == 1 && (name != "Вторая работа" || hours != "1,25 чел. час") {
+		if i == 1 && (name != "Вторая работа" || hours != "1.25") {
 			t.Fatal(name, hours)
 		}
 		checkStatementTableEnd(t, file, 1, &settings[i]) // новый код chat: берём подписи именно этого цеха
@@ -293,8 +293,8 @@ func TestWorkPositionStatement(t *testing.T) {
 	if v := value("A10"); v != `ГМЗ ПАО "ППГХО". Зд. 622. Цех № 1. Блок. Объект. Поз. № 1013.` {
 		t.Fatal(v)
 	}
-	if value("B14") != "Монтаж" || value("D14") != "3.75" || value("E14") != "12 чел. час" {
-		t.Fatal("wrong totals", value("B14"), value("D14"), value("E14"))
+	if value("B14") != "Монтаж" || value("D14") != "3.75" || value("E14") != "" || value("F14") != "12" || value("F12") != statementHoursHeader {
+		t.Fatal("wrong totals", value("B14"), value("D14"), value("E14"), value("F14"))
 	}
 	if value("B15") != f.material.Name || value("D15") != "2.25" || value("E15") != "" || value("F15") != "Материалы заказчика" || value("A14") != "1" || value("A15") != "1.1" || value("A16") != "2" {
 		t.Fatal("material row", value("B15"), value("D15"), value("E15"), value("F15"), value("A16"))

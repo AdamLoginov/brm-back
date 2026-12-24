@@ -144,7 +144,7 @@ func readStatementSection(doc models.WorkStatementDocument, sec *models.ActSecti
 				return errors.New("В ведомости отсутствует графа часов")
 			}
 			var h float64
-			parts := strings.Fields(row[4])
+			parts := strings.Fields(statementHours(row))
 			if len(parts) > 0 && parts[0] != "—" && parts[0] != "-" {
 				var err error
 				h, err = strconv.ParseFloat(strings.ReplaceAll(parts[0], ",", "."), 64)

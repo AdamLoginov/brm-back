@@ -205,6 +205,28 @@ func StatementDownloadBytes(raw []byte) ([]byte, error) {
 		end++
 	}
 	changed := false
+	if len(rows) >= 12 && len(rows[11]) >= 6 && strings.TrimSpace(rows[11][5]) == "Примечание" {
+		if err := setStatementHoursHeader(f, sheet); err != nil {
+			return nil, err
+		}
+		changed = true
+		for i := 13; i < end; i++ {
+			row := rows[i]
+			if len(row) < 5 || strings.Contains(row[0], ".") || !strings.HasSuffix(strings.TrimSpace(row[4]), "чел. час") || (len(row) > 5 && row[5] != "") {
+				continue
+			}
+			hours, err := strconv.ParseFloat(strings.ReplaceAll(statementHours(row), ",", "."), 64)
+			if err != nil {
+				return nil, err
+			}
+			if err := f.SetCellValue(sheet, fmt.Sprintf("F%d", i+1), hours); err != nil {
+				return nil, err
+			}
+			if err := f.SetCellStr(sheet, fmt.Sprintf("E%d", i+1), ""); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// новый код chat: дополняем объединения в ранее сохранённых ведомостях.
 	merges, err := f.GetMergeCells(sheet)
 	if err != nil {

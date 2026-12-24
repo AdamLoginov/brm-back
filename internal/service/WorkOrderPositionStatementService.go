@@ -134,6 +134,35 @@ func fillWorkshopStatementSigners(f *excelize.File, sheet string, settings *mode
 // --------- конец нового кода chat
 
 // новый код chat: единое заполнение листа для отдельной и общей выгрузки.
+const statementHoursHeader = "Примечание /\nТрудозатраты\nчел. час"
+
+func setStatementHoursHeader(f *excelize.File, sheet string) error {
+	if err := f.SetCellStr(sheet, "F12", statementHoursHeader); err != nil {
+		return err
+	}
+	id, err := f.GetCellStyle(sheet, "F12")
+	if err != nil {
+		return err
+	}
+	style, err := f.GetStyle(id)
+	if err != nil {
+		return err
+	}
+	style.Alignment = &excelize.Alignment{Horizontal: "center", Vertical: "center", WrapText: true}
+	id, err = f.NewStyle(style)
+	if err != nil {
+		return err
+	}
+	if err := f.SetCellStyle(sheet, "F12", "F12", id); err != nil {
+		return err
+	}
+	height, err := f.GetRowHeight(sheet, 12)
+	if err != nil || height >= 48 {
+		return err
+	}
+	return f.SetRowHeight(sheet, 12, 48)
+}
+
 func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit, materials []models.WarehouseMaterial) error {
 	signatureRowDelta, err := fillWorkshopStatementSigners(f, sheet, shop.StatementSigners) // новый код chat
 	if err != nil {
@@ -173,11 +202,16 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		height = 409
 	}
 	check(f.SetRowHeight(sheet, 10, height))
+	check(setStatementHoursHeader(f, sheet))
 	// новый код chat: работы получают целые номера, материалы — текстовые номера вида 11.1.
 	row := firstWorkRow
 	for _, line := range lines {
 		number, name, unit, quantity, hours, note := line.number, line.name, line.unit, line.quantity, line.hours, line.note
-		values := []interface{}{number, name, unit, float64(quantity) / 1000, hours, note}
+		var last any = note
+		if _, work := number.(int); work {
+			last = float64(hours) / 100
+		}
+		values := []interface{}{number, name, unit, float64(quantity) / 1000, "", last}
 		check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values))
 		if note != "" {
 			cell := fmt.Sprintf("F%d", row)
@@ -341,7 +375,8 @@ type statementLine struct {
 	number      any
 	name, unit  string
 	quantity    int64
-	hours, note string
+	hours       int64
+	note        string
 }
 
 func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop, units []models.MeasurementUnit, materials []models.WarehouseMaterial) []statementLine {
@@ -386,7 +421,7 @@ func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, 
 	}
 	sort.Strings(keys)
 	lines := []statementLine{}
-	writeRow := func(number any, name string, unitID uint, quantity int64, hours, note string) {
+	writeRow := func(number any, name string, unitID uint, quantity, hours int64, note string) {
 		unit := unitNames[unitID]
 		if unit == "" {
 			unit = "—"
@@ -395,13 +430,12 @@ func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, 
 	}
 	for index, key := range keys {
 		item := groups[key]
-		hoursText := strings.TrimRight(strings.TrimRight(workDecimal(item.hours, 2), "0"), ".")
-		writeRow(index+1, item.name, item.unit, item.quantity, strings.ReplaceAll(hoursText, ".", ",")+" чел. час", "")
+		writeRow(index+1, item.name, item.unit, item.quantity, item.hours, "")
 		materialIndex := 0
 		for _, material := range materials {
 			if amount, ok := item.usage[material.ID]; ok {
 				materialIndex++
-				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, "", material.OwnerNote()) // новый код chat
+				writeRow(fmt.Sprintf("%d.%d", index+1, materialIndex), material.Name, material.UnitID, amount, 0, material.OwnerNote())
 			}
 		}
 	}

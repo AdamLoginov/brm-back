@@ -11,6 +11,46 @@ import (
 	"testing"
 )
 
+func TestLegacyStatementHoursDownload(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	sheet := f.GetSheetName(0)
+	for cell, value := range map[string]string{
+		"F12": "Примечание", "A14": "1", "B14": "Вырезка футеровки", "E14": "63,5 чел. час",
+		"A15": "1.1", "B15": "Кабель", "F15": "Материалы заказчика",
+	} {
+		if err := f.SetCellStr(sheet, cell, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := StatementDownloadBytes(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := excelize.OpenReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	rows, err := out.GetRows(sheet)
+	if err != nil || rows[11][5] != statementHoursHeader || rows[13][4] != "" || rows[13][5] != "63.5" || rows[14][5] != "Материалы заказчика" {
+		t.Fatalf("unexpected rows %v: %v", rows, err)
+	}
+	kind, err := out.GetCellType(sheet, "F14")
+	if err != nil || (kind != excelize.CellTypeNumber && kind != excelize.CellTypeUnset) {
+		t.Fatalf("expected numeric hours: %v, %v", kind, err)
+	}
+	data, _ := json.Marshal(rows)
+	stats, err := StatementStatistics(string(data))
+	if err != nil || stats.Hours != 63.5 || stats.Materials != 1 {
+		t.Fatalf("stats %v: %v", stats, err)
+	}
+}
+
 // новый код chat: одинаковый материал в разных работах учитывается один раз.
 func TestStatementStatistics(t *testing.T) {
 	rows := make([][]string, 13)

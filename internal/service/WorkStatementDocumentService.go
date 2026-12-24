@@ -278,6 +278,20 @@ func statementLabels(db *gorm.DB, doc *models.WorkStatementDocument) error {
 }
 
 // новый код chat: считаем строки сохранённого листа без открытия файла Excel.
+// В старых снимках часы записаны с единицей в E, в новых — числом в F.
+func statementHours(row []string) string {
+	if len(row) > 4 && strings.HasSuffix(strings.TrimSpace(row[4]), "чел. час") {
+		return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(row[4]), "чел. час"))
+	}
+	if len(row) > 5 {
+		return strings.TrimSpace(row[5])
+	}
+	if len(row) > 4 {
+		return strings.TrimSpace(row[4])
+	}
+	return ""
+}
+
 func StatementStatistics(sheet string) (*models.StatementStatistics, error) {
 	var rows [][]string
 	if err := json.Unmarshal([]byte(sheet), &rows); err != nil {
@@ -302,7 +316,7 @@ func StatementStatistics(sheet string) (*models.StatementStatistics, error) {
 		}
 		stats.Works++
 		if len(row) > 4 {
-			hours := strings.TrimSpace(strings.TrimSuffix(row[4], "чел. час"))
+			hours := statementHours(row)
 			if hours != "" && hours != "—" && hours != "-" {
 				value, err := strconv.ParseFloat(strings.ReplaceAll(hours, ",", "."), 64)
 				if err != nil {

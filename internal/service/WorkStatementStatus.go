@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 	"project/internal/models"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -100,7 +101,15 @@ func (src *statementSources) status(tx *gorm.DB, doc *models.WorkStatementDocume
 	for i, line := range lines {
 		r := 13 + i
 		quantity, err := strconv.ParseFloat(cell(r, 3), 64)
-		if err != nil || quantity != float64(line.quantity)/1000 || cell(r, 0) != fmt.Sprint(line.number) || cell(r, 1) != line.name || cell(r, 2) != line.unit || cell(r, 4) != line.hours || cell(r, 5) != line.note {
+		if err != nil || quantity != float64(line.quantity)/1000 || cell(r, 0) != fmt.Sprint(line.number) || cell(r, 1) != line.name || cell(r, 2) != line.unit {
+			return "changed", nil
+		}
+		if _, work := line.number.(int); work {
+			hours, err := strconv.ParseFloat(strings.ReplaceAll(statementHours(rows[r]), ",", "."), 64)
+			if err != nil || hours != float64(line.hours)/100 {
+				return "changed", nil
+			}
+		} else if cell(r, 5) != line.note {
 			return "changed", nil
 		}
 	}
