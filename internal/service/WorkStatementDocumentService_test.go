@@ -11,6 +11,21 @@ import (
 	"testing"
 )
 
+func checkHoursFont(t *testing.T, f *excelize.File, sheet string) {
+	t.Helper()
+	id, err := f.GetCellStyle(sheet, "F14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	style, err := f.GetStyle(id)
+	if err != nil || style.Font == nil || style.Font.Family != "Arial" || style.Font.Size != 8 || style.Font.Bold {
+		t.Fatalf("expected regular Arial 8 in F14, style=%+v err=%v", style, err)
+	}
+	if style.Alignment == nil || style.Alignment.Horizontal != "center" || style.Alignment.Vertical != "center" {
+		t.Fatalf("expected centered hours in F14, alignment=%+v", style.Alignment)
+	}
+}
+
 func TestLegacyStatementHoursDownload(t *testing.T) {
 	f := excelize.NewFile()
 	defer f.Close()
@@ -40,6 +55,7 @@ func TestLegacyStatementHoursDownload(t *testing.T) {
 	if err != nil || rows[11][5] != statementHoursHeader || rows[13][4] != "" || rows[13][5] != "63.5" || rows[14][5] != "Материалы заказчика" {
 		t.Fatalf("unexpected rows %v: %v", rows, err)
 	}
+	checkHoursFont(t, out, sheet)
 	kind, err := out.GetCellType(sheet, "F14")
 	if err != nil || (kind != excelize.CellTypeNumber && kind != excelize.CellTypeUnset) {
 		t.Fatalf("expected numeric hours: %v, %v", kind, err)

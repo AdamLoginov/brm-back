@@ -188,6 +188,36 @@ func setStatementSignerFont(f *excelize.File, sheet, cell string) (bool, error) 
 	return true, f.SetCellStyle(sheet, cell, cell, id)
 }
 
+func setStatementHoursFont(f *excelize.File, sheet string, row int) (bool, error) {
+	cell := fmt.Sprintf("F%d", row)
+	id, err := f.GetCellStyle(sheet, cell)
+	if err != nil {
+		return false, err
+	}
+	style, err := f.GetStyle(id)
+	if err != nil {
+		return false, err
+	}
+	if style.Font == nil {
+		style.Font = &excelize.Font{}
+	}
+	font := style.Font
+	if style.Alignment == nil {
+		style.Alignment = &excelize.Alignment{}
+	}
+	if font.Family == "Arial" && font.Size == 8 && !font.Bold &&
+		style.Alignment.Horizontal == "center" && style.Alignment.Vertical == "center" {
+		return false, nil
+	}
+	style.Alignment.Horizontal, style.Alignment.Vertical = "center", "center"
+	font.Family, font.Size, font.Bold = "Arial", 8, false
+	id, err = f.NewStyle(style)
+	if err != nil {
+		return false, err
+	}
+	return true, f.SetCellStyle(sheet, cell, cell, id)
+}
+
 func StatementDownloadBytes(raw []byte) ([]byte, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(raw))
 	if err != nil {
@@ -225,6 +255,23 @@ func StatementDownloadBytes(raw []byte) ([]byte, error) {
 			if err := f.SetCellStr(sheet, fmt.Sprintf("E%d", i+1), ""); err != nil {
 				return nil, err
 			}
+			if _, err := setStatementHoursFont(f, sheet, i+1); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		for i := 13; i < end; i++ {
+			if len(rows[i]) < 6 || strings.Contains(rows[i][0], ".") {
+				continue
+			}
+			if _, err := strconv.ParseFloat(strings.ReplaceAll(rows[i][5], ",", "."), 64); err != nil {
+				continue
+			}
+			updated, err := setStatementHoursFont(f, sheet, i+1)
+			if err != nil {
+				return nil, err
+			}
+			changed = changed || updated
 		}
 	}
 	// новый код chat: дополняем объединения в ранее сохранённых ведомостях.

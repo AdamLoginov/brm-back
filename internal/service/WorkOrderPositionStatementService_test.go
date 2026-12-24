@@ -157,6 +157,21 @@ func TestWorkBlockStatement(t *testing.T) {
 }
 
 // новый код chat: строка предпросмотра и A10 скачанного снимка для каждой группы.
+func TestStatementBuildingHeading(t *testing.T) {
+	var block models.AgreementWorkBlock
+	block.ID = 1
+	var position models.AgreementWorkPosition
+	position.ID, position.Number, position.Name = 1, "132/7", "Насос"
+	shop := models.AgreementWorkshop{Name: "Цех 1"}
+	for _, name := range []string{"зд.623А", "зд 623А", "ЗД. 623А", "Зд623А", "Блок № зД. № 623А."} {
+		block.Name = name
+		const want = `ГМЗ ПАО "ППГХО". Зд. 623А. Цех № 1. Насос. Поз. № 132/7.`
+		if got := statementHeading(position, block, shop); got != want {
+			t.Errorf("%q: got %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestStatementGroupHeading(t *testing.T) {
 	f := newWorkFixture(t)
 	if err := f.db.AutoMigrate(&models.WorkStatementDocument{}); err != nil {
@@ -299,6 +314,7 @@ func TestWorkPositionStatement(t *testing.T) {
 	if value("B15") != f.material.Name || value("D15") != "2.25" || value("E15") != "" || value("F15") != "Материалы заказчика" || value("A14") != "1" || value("A15") != "1.1" || value("A16") != "2" {
 		t.Fatal("material row", value("B15"), value("D15"), value("E15"), value("F15"), value("A16"))
 	}
+	checkHoursFont(t, check, sheet)
 	styleID, err := check.GetCellStyle(sheet, "F15") // новый код chat
 	if err != nil {
 		t.Fatal(err)

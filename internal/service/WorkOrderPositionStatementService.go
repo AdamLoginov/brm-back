@@ -213,6 +213,10 @@ func fillWorkPositionStatement(f *excelize.File, sheet string, book WorkBookDeta
 		}
 		values := []interface{}{number, name, unit, float64(quantity) / 1000, "", last}
 		check(f.SetSheetRow(sheet, fmt.Sprintf("A%d", row), &values))
+		if _, work := number.(int); work {
+			_, err := setStatementHoursFont(f, sheet, row)
+			check(err)
+		}
 		if note != "" {
 			cell := fmt.Sprintf("F%d", row)
 			styleID, err := f.GetCellStyle(sheet, cell)
@@ -441,6 +445,8 @@ func statementLines(book WorkBookDetail, position models.AgreementWorkPosition, 
 	}
 	return lines
 }
+var statementBuilding = regexp.MustCompile(`(?i)^(?:блок\s*)?№?\s*зд\s*\.?\s*№?\s*([0-9].*)$`)
+
 func statementHeading(position models.AgreementWorkPosition, block models.AgreementWorkBlock, shop models.AgreementWorkshop) string {
 	// новый код chat: собираем A10 только из реквизитов выбранной группы.
 	clean := func(value string) string {
@@ -458,7 +464,11 @@ func statementHeading(position models.AgreementWorkPosition, block models.Agreem
 	parts := []string{"Зд. 622", label(shop.Name, "Цех")}
 	if block.ID != 0 {
 		parts = append([]string{`ГМЗ ПАО "ППГХО"`}, parts...)
-		parts = append(parts, label(block.Name, "Блок"))
+		if match := statementBuilding.FindStringSubmatch(clean(block.Name)); match != nil {
+			parts[1] = "Зд. " + match[1]
+		} else {
+			parts = append(parts, label(block.Name, "Блок"))
+		}
 		if position.ID != 0 {
 			if name := clean(position.Name); name != "" {
 				parts = append(parts, name)
