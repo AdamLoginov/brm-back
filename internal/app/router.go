@@ -9,6 +9,7 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/word-preview", middleware.AuthMiddleware(handlers.WordPreview))
 	mux.HandleFunc("GET /api/company", middleware.AuthMiddleware(handlers.Company))
 	mux.HandleFunc("PUT /api/company", middleware.AuthMiddleware(handlers.Company))
 	mux.HandleFunc("GET /api/payment-calendar", middleware.AuthMiddleware(handlers.PaymentCalendar))

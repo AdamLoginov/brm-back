@@ -112,6 +112,30 @@ func validWordFieldNames(names, actions map[string]string) bool {
 	return true
 }
 
+func WordPreview(w http.ResponseWriter, r *http.Request) {
+	if middleware.CurrentUserID(r) == 0 {
+		http.Error(w, "Требуется авторизация", http.StatusUnauthorized)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
+	if err != nil {
+		http.Error(w, "Не удалось принять DOCX до 32 МБ", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err := service.CheckWordTemplate(data); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	pdf, err := service.WordPDF(r.Context(), data)
+	if err != nil {
+		http.Error(w, "Не удалось подготовить PDF. Проверьте LibreOffice на сервере.", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Write(pdf)
+}
+
 // Все авторизованные пользователи могут управлять общими шаблонами.
 func WordTemplates(w http.ResponseWriter, r *http.Request) {
 	serveTemplates(w, r, database.ForRequest(r), middleware.CurrentUserID(r))
