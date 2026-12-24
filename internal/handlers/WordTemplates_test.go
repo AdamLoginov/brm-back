@@ -17,6 +17,17 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestWordNameCases(t *testing.T) {
+	for action, want := range map[string]bool{
+		"employee.full_name.dative": true, "employee.initials.genitive": true,
+		"employee.name": true, "employee.phone.genitive": false, "employee.name.other": false,
+	} {
+		if validWordActions(map[string]string{"1": action}) != want {
+			t.Errorf("unexpected validation for %s", action)
+		}
+	}
+}
+
 func TestWordTemplates(t *testing.T) {
 	if !validWordActions(map[string]string{"д1.1": "system.parts_numeric_full", "д2.2": "system.parts_words_short", "д2.3": "system.parts_words_full", "Д3.1": "system.parts_numeric_short"}) ||
 		validWordActions(map[string]string{"д1.4": "system.parts_numeric_short"}) {

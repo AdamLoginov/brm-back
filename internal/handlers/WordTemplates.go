@@ -45,6 +45,8 @@ func readWordMarks(raw json.RawMessage, row *models.WordTemplate) bool {
 var wordTableKey = regexp.MustCompile(`(?i)^[тt][0-9]+\.[0-9]+$`)
 var wordDateKey = regexp.MustCompile(`(?i)^д[0-9]+\.[123]$`)
 
+var wordNameAction = regexp.MustCompile(`^employee\.(full_name|surname|name|middle_name|initials)\.(genitive|dative|accusative|instrumental|prepositional)$`)
+
 func validWordActions(actions map[string]string) bool {
 	if len(actions) > 1000 {
 		return false
@@ -85,7 +87,9 @@ func validWordActions(actions map[string]string) bool {
 			"employee.salary_rate", "employee.monthly_salary_kopecks", "employee.has_alimony",
 			"employee.clothing_size", "employee.shoe_size", "employee.height_cm":
 		default:
-			return false
+			if !wordNameAction.MatchString(action) {
+				return false
+			}
 		}
 	}
 	return true
