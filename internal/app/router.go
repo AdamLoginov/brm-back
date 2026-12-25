@@ -182,10 +182,13 @@ func NewRouter() http.Handler {
 
 	//Order
 	mux.HandleFunc("POST /api/order/create", middleware.AuthMiddleware(handlers.CreateOrderHandler))
-	mux.HandleFunc("GET /api/order/{id}", middleware.AuthMiddleware(handlers.GetPaidOrderHandler))
+	mux.HandleFunc("POST /api/order/{id}/pay", middleware.AuthMiddleware(handlers.PayOrder))
+	mux.HandleFunc("PATCH /api/order/{id}/status", middleware.AuthMiddleware(handlers.ChangeOrderStatus))
+	mux.HandleFunc("DELETE /api/order/{id}", middleware.AuthMiddleware(handlers.ChangeOrderStatus))
 	mux.HandleFunc("GET /api/agreements/{id}/orders", middleware.AuthMiddleware(handlers.GetAgreementOrderHandler))
 	mux.HandleFunc("GET /api/agreements/orders/{id}/detail", middleware.AuthMiddleware(handlers.GetAgreementOrderDetailHandler))
-	mux.HandleFunc("POST /api/agreements/orders/{id}/update", middleware.AuthMiddleware(handlers.UpdateAgreementOrder))
+	mux.HandleFunc("POST /api/agreements/orders/{id}/update", middleware.AuthMiddleware(handlers.EditOrder))
+	mux.HandleFunc("POST /api/agreements/orders/{id}/invoice", middleware.AuthMiddleware(handlers.UploadOrderInvoice))
 
 	mux.HandleFunc("POST /api/agreements/employee/{id}/update", middleware.AuthMiddleware(handlers.PutAgreementEmployeeCard))
 	mux.HandleFunc("GET /api/agreements/{id}/employee", middleware.AuthMiddleware(handlers.GetAllEmployeeCardAgreementHandler))

@@ -415,6 +415,7 @@ type Suplers struct {
 	gorm.Model
 	Name              string
 	Link              string              `json:"link"`
+	Marketplace       bool                `gorm:"not null;default:false" json:"marketplace"`
 	CategorySuppliers []CategorySuppliers `gorm:"many2many:supplier_categories;" json:"category_suppliers"`
 	ManagerCards      []ManagerCard       `gorm:"foreignKey:SupplierID" json:"manager_cards,omitempty"`
 }
@@ -453,7 +454,12 @@ type OrderMaterial struct {
 	gorm.Model
 	OrderID    uint      `json:"order_id"`
 	Order      Order     `gorm:"foreignKey:OrderID" json:"order"`
-	MaterialID uint      `json:"material_id"`
+	MaterialID *uint     `json:"material_id"`
+	ItemName   string    `json:"item_name"`
+	Unit       string    `json:"unit"`
+	Category   string    `json:"category"`
+	ProductURL   string `json:"product_url"`
+	DeliveryDate string `json:"delivery_date"`
 	Materials  Materials `gorm:"foreignKey:MaterialID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
 	Quanity    float64   `json:"quantity"`
 	PriceOrder float64   `json:"price_order"`
@@ -464,7 +470,12 @@ type Order struct {
 	gorm.Model
 	AgreementID   uint            `json:"agreement_id"`
 	Agreement     Agreement       `grom:"foreignKey:AgreementID" json:"agreement"`
-	ManagerCardID uint            `json:"manager_card_id"`
+	ManagerCardID *uint           `json:"manager_card_id"`
+	Manual        bool            `json:"manual"`
+	SupplierID    *uint           `json:"supplier_id"`
+	SupplierName  string          `json:"supplier_name"`
+	DeliveryDate  string          `json:"delivery_date"`
+	Recipient     string          `json:"recipient"`
 	ManagerCard   ManagerCard     `gorm:"foreignKey:ManagerCardID" json:"manager_card"`
 	Message       string          `json:"message"`
 	Materials     []OrderMaterial `gorm:"foreignKey:OrderID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
@@ -672,6 +683,7 @@ type ExpenseCategory struct {
 
 type Expenses struct {
 	gorm.Model
+	OrderID        *uint            `gorm:"uniqueIndex:idx_active_order_expense,where:deleted_at IS NULL" json:"order_id,omitempty"`
 	CategoryID     *uint            `gorm:"index" json:"category_id"`                    // новый код chat: nil — без категории
 	Category       *ExpenseCategory `gorm:"constraint:OnDelete:SET NULL;" json:"-"`      // новый код chat
 	ExpenseDate    string           `gorm:"not null;default:''" json:"expense_date"`     // новый код chat: дата расхода отдельно от создания записи

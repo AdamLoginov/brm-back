@@ -155,6 +155,7 @@ func CreateExpensesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expenses.AgreementId = uint(agreementID)
+	expenses.OrderID = nil
 	// --------- новый код chat: календарная дата без ограничения будущих дат
 	if expenses.ExpenseDate == "" {
 		expenses.ExpenseDate = time.Now().Format("2006-01-02")

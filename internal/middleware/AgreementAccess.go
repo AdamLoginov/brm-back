@@ -368,6 +368,9 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 	// Известные JSON-ссылки проверяются и для старых API без договора в URL.
 	// Content-Type клиента не позволяет обойти JSON-проверку. Исключения — только реальные формы импорта.
 	formEndpoint := path == "emails/create" || strings.Contains(path, "/excel/") || strings.HasSuffix(path, "/estimates/create") || path == "materials/upload/excel" || strings.Contains(path, "/document/")
+	if section == "orders" && len(parts) == 4 && parts[0] == "agreements" && parts[1] == "orders" && parts[3] == "invoice" {
+		formEndpoint = true
+	}
 	if section == "files" && (strings.HasSuffix(path, "/upload") || strings.HasSuffix(path, "/versions")) {
 		formEndpoint = true
 	}

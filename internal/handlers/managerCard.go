@@ -37,7 +37,16 @@ func CreateManagerCrad(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	if err := tx.Create(&managerCard).Error; err != nil {
+	var supplier models.Suplers
+	if managerCard.SupplierID == 0 || tx.First(&supplier, managerCard.SupplierID).Error != nil {
+		http.Error(w, "Поставщик не найден", http.StatusNotFound)
+		return
+	}
+	if supplier.Marketplace {
+		http.Error(w, "У маркетплейса нельзя создать карточку менеджера", http.StatusConflict)
+		return
+	}
+	if err := tx.Omit("Suplers").Create(&managerCard).Error; err != nil {
 		http.Error(w, "Не удалось найти карточку менеджера", http.StatusInternalServerError)
 		return
 	}

@@ -33,7 +33,15 @@ func GetDetailSupplier(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(supler)
+	history, err := supplierPurchases(r, supler.ID)
+	if err != nil {
+		http.Error(w, "Не удалось загрузить историю заказов", http.StatusInternalServerError)
+		return
+	}
+	json.NewEncoder(w).Encode(struct {
+		models.Suplers
+		Orders []supplierPurchase `json:"orders"`
+	}{supler, history})
 }
 
 func CreateSupler(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +50,7 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name       string `json:"name"`
 		Link       string `json:"link"`
+		Marketplace bool `json:"marketplace"`
 		CategoryId []uint `json:"category_id"`
 	}
 
@@ -51,6 +60,9 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if input.Marketplace {
+		input.CategoryId = nil
+	}
 	if err := database.ForRequest(r).Where("id IN ?", input.CategoryId).Find(&category).Error; err != nil {
 		log.Println("[ERROR] Ошибка при поиске категорий")
 		http.Error(w, "[ERROR] Ошибка при поиске категорий", http.StatusBadRequest)
@@ -60,6 +72,7 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 	if err := database.ForRequest(r).Create(&models.Suplers{
 		Name:              input.Name,
 		Link:              input.Link,
+		Marketplace:       input.Marketplace,
 		CategorySuppliers: category,
 	}).Error; err != nil {
 		log.Println("[ERROR] Ошибка при сохранении данных компании")
@@ -108,6 +121,7 @@ func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name       string `json:"name"`
 		Link       string `json:"link"`
+		Marketplace *bool `json:"marketplace"`
 		Categories []uint `json:"category_id"`
 	}
 	if !workDecode(w, r, &input) {
@@ -123,7 +137,11 @@ func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var categories []models.CategorySuppliers
-		if len(input.Categories) > 0 {
+		marketplace := company.Marketplace
+		if input.Marketplace != nil {
+			marketplace = *input.Marketplace
+		}
+		if !marketplace && len(input.Categories) > 0 {
 			if err := tx.Where("id IN ?", input.Categories).Find(&categories).Error; err != nil {
 				return err
 			}
@@ -131,8 +149,15 @@ func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 				return gorm.ErrRecordNotFound
 			}
 		}
-		if err := tx.Model(&company).Updates(map[string]any{"name": strings.TrimSpace(input.Name), "link": strings.TrimSpace(input.Link)}).Error; err != nil {
+		fields := map[string]any{"name": strings.TrimSpace(input.Name), "link": strings.TrimSpace(input.Link)}
+		if input.Marketplace != nil {
+			fields["marketplace"] = *input.Marketplace
+		}
+		if err := tx.Model(&company).Updates(fields).Error; err != nil {
 			return err
+		}
+		if marketplace {
+			return nil
 		}
 		return tx.Model(&company).Association("CategorySuppliers").Replace(categories)
 	})

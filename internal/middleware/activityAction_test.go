@@ -21,7 +21,7 @@ func TestDescribeActivity(t *testing.T) {
 		{"DELETE /api/agreements/{id}/daily-allowance/payments/by-date/{date}", "/api/agreements/7/daily-allowance/payments/by-date/2026-11-30", "delete", "Выдачи суточных за 30.11.2026 · договор № 7"},
 		{"POST /api/agreements/{id}/work-references/{kind}/create", "/api/agreements/7/work-references/positions/create", "create", "Позиция · договор № 7"},
 		{"DELETE /api/users/delete/{id}", "/api/users/delete/raw-secret", "delete", "Пользователь № —"},
-		{"GET /api/order/{id}", "/api/order/9", "update", "Оплата заказа № 9"},
+		{"POST /api/order/{id}/pay", "/api/order/9/pay", "update", "Оплата заказа № 9"},
 		{"GET /api/emails/read/{id}", "/api/emails/read/1", "update", "Отметка о прочтении письма № 1"},
 		{"POST /api/agreements/{id}/work-orders/books/{bookId}/excel/{excelAction}", "/api/agreements/7/work-orders/books/2/excel/confirm", "update", "Импорт журнала в книгу № 2 · договор № 7"},
 		{"POST /api/agreements/{id}/work-orders/books/{bookId}/excel/{excelAction}", "/api/agreements/7/work-orders/books/2/excel/preview", "", ""},
