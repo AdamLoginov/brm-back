@@ -88,6 +88,7 @@ func InitDB() {
 		&models.ExpenseCategory{}, // новый код chat: общие категории расходов
 		&models.Tool{},
 		&models.Ppe{},                                      // новый код chat: средства индивидуальной защиты
+		&models.Machinery{},
 		&models.Consumable{}, &models.ConsumableCategory{}, // новый код chat: расходники МТР
 		&models.TimeSheet{},
 		&models.TimeSheetMonth{},

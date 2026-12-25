@@ -697,6 +697,8 @@ type Tool struct {
 	InvNumber    string `json:"inv_number"`
 	SerialNumber string `json:"serial_number"`
 	Status       string `json:"status"`
+	UsageStatus  string `gorm:"not null;default:in_use" json:"usage_status"`
+	Location     string `json:"location"`
 }
 
 // --------- новый код chat: расходники МТР и общий справочник категорий
@@ -719,6 +721,16 @@ type Ppe struct {
 }
 
 // --------- конец нового кода chat
+
+type Machinery struct {
+	gorm.Model
+	Name        string `json:"name"`
+	Number      string `json:"number"`
+	Condition   string `json:"condition"`
+	AgreementID *uint  `gorm:"index" json:"agreement_id"`
+	Location    string `json:"location"`
+	Comment     string `json:"comment"`
+}
 
 type Consumable struct {
 	gorm.Model

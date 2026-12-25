@@ -35,14 +35,25 @@ func TestDashboardAccessSections(t *testing.T) {
 	}
 	s[a.ID]["timesheet"] = true
 	result = read()
-	if result.Rows[0].Hours != 12 || result.Rows[0].MonthID == 0 || result.Rows[0].Payable != 0 {
+	if result.Days[30].ActualKopecks != 0 || result.ForecastDaily != 0 || result.Rows[0].Hours != 12 || result.Rows[0].MonthID == 0 || result.Rows[0].Payable != 0 {
 		t.Fatalf("allowed timesheet: %+v", result)
 	}
 	delete(s[a.ID], "timesheet")
 	s[a.ID]["accruals"] = true
 	result = read()
-	if result.Rows[0].Payable != 500000 || result.Rows[0].Hours != 0 {
+	if result.Days[8].ActualKopecks != 0 || result.Days[9].ActualKopecks != 500000 || result.ForecastDaily != 500000 || result.Rows[0].Payable != 500000 || result.Rows[0].Hours != 0 {
 		t.Fatalf("allowed accruals: %+v", result)
+	}
+}
+
+func TestDashboardActual(t *testing.T) {
+	days := []DashboardDay{{Date: "2026-01-01"}, {Date: "2026-01-02"}, {Date: "2026-01-03"}}
+	addDashboardActual(days, []models.TimeSheet{{Date: days[0].Date, Status: "5,5"}, {Date: days[2].Date, Status: "11"}}, 10001, days[2].Date)
+	addDashboardActual(days, nil, -500, days[1].Date)
+	for i, want := range []int64{3334, 2834, 9501} {
+		if days[i].ActualKopecks != want {
+			t.Fatalf("day %d: %+v", i+1, days)
+		}
 	}
 }
 

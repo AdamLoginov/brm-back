@@ -43,6 +43,8 @@ func saveTool(w http.ResponseWriter, r *http.Request, updating bool) {
 		InvNumber          string `json:"inv_number"`
 		SerialNumber       string `json:"serial_number"`
 		Status             string `json:"status"`
+		UsageStatus        *string `json:"usage_status"`
+		Location           *string `json:"location"`
 		EmployeeCardID     *uint  `json:"employee_card_id"`
 		InspectionDate     string `json:"inspection_date"`
 		NextInspectionDate string `json:"next_inspection_date"`
@@ -53,6 +55,14 @@ func saveTool(w http.ResponseWriter, r *http.Request, updating bool) {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || input.AgreementID == 0 {
 		http.Error(w, "Укажите наименование и договор", 400)
+		return
+	}
+	if input.UsageStatus != nil && *input.UsageStatus != "in_use" && *input.UsageStatus != "storage" {
+		http.Error(w, "Некорректный статус использования инструмента", 400)
+		return
+	}
+	if input.Location != nil && len([]rune(*input.Location)) > 255 {
+		http.Error(w, "Местонахождение должно содержать не более 255 символов", 400)
 		return
 	}
 	switch input.Status {
@@ -110,6 +120,12 @@ func saveTool(w http.ResponseWriter, r *http.Request, updating bool) {
 		}
 		tool.AgreementID = input.AgreementID
 		tool.Name, tool.InvNumber, tool.SerialNumber, tool.Status = input.Name, input.InvNumber, input.SerialNumber, input.Status
+		if input.UsageStatus != nil {
+			tool.UsageStatus = *input.UsageStatus
+		}
+		if input.Location != nil {
+			tool.Location = strings.TrimSpace(*input.Location)
+		}
 		tool.EmployeeCardID = input.EmployeeCardID
 		tool.InspectionDate, tool.NextInspectionDate = input.InspectionDate, input.NextInspectionDate
 		return tx.Omit("EmployeeCard").Save(&tool).Error

@@ -173,6 +173,13 @@ func CalculateSalaryAccruals(db *gorm.DB, agreementID, monthID uint) ([]models.S
 }
 
 // новый код chat: расчёт в памяти без изменения ведомости
+func employeeShiftRate(month models.TimeSheetMonth, employee models.EmployeeCard) int64 {
+	if monthly, ok := month.EmployeeShiftRates[employee.ID]; ok {
+		return salaryRateKopecks(monthly)
+	}
+	return salaryRateKopecks(employee.SalaryRate)
+}
+
 func salaryRowsForMonth(month models.TimeSheetMonth) ([]models.SalaryAccrual, error) {
 	hoursByEmployee := make(map[uint]*big.Rat)
 	for _, entry := range month.TimeSheets {
@@ -192,10 +199,7 @@ func salaryRowsForMonth(month models.TimeSheetMonth) ([]models.SalaryAccrual, er
 		if hours == nil {
 			hours = new(big.Rat)
 		}
-		rate := salaryRateKopecks(employee.SalaryRate)
-		if monthly, ok := month.EmployeeShiftRates[employee.ID]; ok {
-			rate = salaryRateKopecks(monthly)
-		}
+		rate := employeeShiftRate(month, employee)
 		amount, err := salaryAmountKopecks(hours, rate, month.ShiftHours)
 		if err != nil {
 			return nil, err

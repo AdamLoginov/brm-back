@@ -23,11 +23,14 @@ type DashboardRow struct {
 	Payable, ApprovedAmount, Expense, Refund, AllowanceDebt int64
 }
 type DashboardDay struct {
+	ActualKopecks               int64
 	Date                        string
 	People, Marks, Absent, Sick int
 	Hours                       float64
 }
 type Dashboard struct {
+	ForecastDaily   int64
+	ForecastMissing int
 	Agreements  []DashboardAgreement
 	Rows        []DashboardRow
 	Days        []DashboardDay
@@ -36,7 +39,7 @@ type Dashboard struct {
 	BalanceDate string
 }
 
-func dashboardSalary(db *gorm.DB, m models.TimeSheetMonth, row *DashboardRow) error {
+func dashboardSalary(db *gorm.DB, m models.TimeSheetMonth, row *DashboardRow, days []DashboardDay, today string) error {
 	saved, err := loadSalaryApproval(db, m.AgreementID, m.ID)
 	if err != nil {
 		return err
@@ -71,22 +74,74 @@ func dashboardSalary(db *gorm.DB, m models.TimeSheetMonth, row *DashboardRow) er
 			}
 		}
 	}
+	marks := make(map[uint][]models.TimeSheet)
+	for _, mark := range m.TimeSheets {
+		marks[mark.EmployeeCardID] = append(marks[mark.EmployeeCardID], mark)
+	}
 	for _, r := range current {
 		if _, ok := approved[r.EmployeeCardID]; ok {
 			continue
 		}
 		row.Pending++
+		addDashboardActual(days, marks[r.EmployeeCardID], r.PayableKopecks, today)
 		row.Payable += r.PayableKopecks
 		if r.SalaryRateKopecks == 0 && parseSalaryDecimal(r.TotalHours).Sign() > 0 {
 			row.MissingRate++
 		}
 	}
 	for _, r := range approved {
+		entries := r.Detail.TimeSheets
+		if len(entries) == 0 {
+			entries = marks[r.EmployeeCardID]
+		}
+		addDashboardActual(days, entries, r.PayableKopecks, today)
 		row.Approved++
 		row.ApprovedAmount += r.PaymentKopecks
 		row.Payable += r.PayableKopecks
 	}
 	return nil
+}
+
+// Распределяем месячное «Итого» по часам. Округляем накопленную долю,
+// чтобы последняя точка совпадала с начислениями до копейки.
+func addDashboardActual(days []DashboardDay, entries []models.TimeSheet, payable int64, today string) {
+	if payable == 0 || len(days) == 0 {
+		return
+	}
+	hours := make(map[string]*big.Rat)
+	total := new(big.Rat)
+	for _, entry := range entries {
+		date, err := time.Parse("2006-01-02", entry.Date)
+		if err != nil || date.Day() > len(days) || days[date.Day()-1].Date != entry.Date {
+			continue
+		}
+		h := parseSalaryDecimal(entry.Status)
+		if h.Sign() <= 0 || h.Cmp(big.NewRat(24, 1)) > 0 {
+			continue
+		}
+		total.Add(total, h)
+		if hours[entry.Date] == nil {
+			hours[entry.Date] = new(big.Rat)
+		}
+		hours[entry.Date].Add(hours[entry.Date], h)
+	}
+	elapsed := new(big.Rat)
+	var amount int64
+	for i := range days {
+		if total.Sign() == 0 {
+			// Корректировки без часов отражаем на дату сводки или в конце месяца.
+			if days[i].Date >= today || i == len(days)-1 {
+				amount = payable
+			}
+		} else if h := hours[days[i].Date]; h != nil {
+			elapsed.Add(elapsed, h)
+			share := new(big.Rat).Quo(elapsed, total)
+			share.Mul(share, big.NewRat(payable, 1))
+			rounded, _ := new(big.Int).SetString(share.FloatString(0), 10)
+			amount = rounded.Int64()
+		}
+		days[i].ActualKopecks += amount
+	}
 }
 
 func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (Dashboard, error) {
@@ -107,6 +162,7 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 			return err
 		}
 		people := map[uint]bool{}
+		shiftRates := map[uint]int64{}
 		for _, a := range result.Agreements {
 			if agreement != 0 && agreement != a.ID {
 				continue
@@ -124,7 +180,13 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 					row.MonthID = m.ID
 				} // новый код chat: ссылка на разрешённый раздел.
 				if !restricted || permissions.Allows(a.ID, "accruals") {
-					if err := dashboardSalary(tx, m, &row); err != nil {
+					for _, employee := range m.Employees {
+						rate := employeeShiftRate(m, employee)
+						if prev, exists := shiftRates[employee.ID]; !exists || rate > prev {
+							shiftRates[employee.ID] = rate
+						}
+					}
+					if err := dashboardSalary(tx, m, &row, result.Days, today.Format("2006-01-02")); err != nil {
 						return err
 					}
 				}
@@ -172,6 +234,16 @@ func ReadDashboard(db *gorm.DB, start, today time.Time, agreement, user uint) (D
 			result.Rows = append(result.Rows, row)
 		}
 		result.People = len(people)
+		for _, rate := range shiftRates {
+			if rate == 0 {
+				result.ForecastMissing++
+				continue
+			}
+			if rate > maxSalaryKopecks/int64(len(result.Days))-result.ForecastDaily {
+				return ErrSalaryAmountOverflow
+			}
+			result.ForecastDaily += rate
+		}
 		for i := range result.Days {
 			result.Days[i].People = len(dayPeople[result.Days[i].Date])
 		}

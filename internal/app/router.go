@@ -278,6 +278,10 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("DELETE /api/ppe/{id}", middleware.AuthMiddleware(handlers.DeletePpe))
 	// --------- конец нового кода chat
 	// --------- новый код chat: расходники и общий справочник категорий
+	mux.HandleFunc("GET /api/machinery", middleware.AuthMiddleware(handlers.Machinery))
+	mux.HandleFunc("POST /api/machinery", middleware.AuthMiddleware(handlers.Machinery))
+	mux.HandleFunc("PUT /api/machinery/{id}", middleware.AuthMiddleware(handlers.Machinery))
+	mux.HandleFunc("DELETE /api/machinery/{id}", middleware.AuthMiddleware(handlers.Machinery))
 	mux.HandleFunc("GET /api/consumables", middleware.AuthMiddleware(handlers.ListConsumables))
 	mux.HandleFunc("GET /api/agreements/{id}/consumables", middleware.AuthMiddleware(handlers.ListConsumables))
 	mux.HandleFunc("POST /api/consumables", middleware.AuthMiddleware(handlers.SaveConsumable))

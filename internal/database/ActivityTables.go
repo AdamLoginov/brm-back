@@ -224,9 +224,11 @@ func buildActivityTables() []ActivityTable {
 
 		table("tools", "Инструмент", name, agreement, employee, field("inv_number", "Инвентарный номер"),
 			field("serial_number", "Серийный номер"), field("status", "Состояние"),
+			field("usage_status", "Статус"), field("location", "Местонахождение"),
 			field("inspection_date", "Дата проверки"), field("next_inspection_date", "Следующая проверка")),
 		table("ppes", "СИЗ", name, agreement, employee, field("size", "Размер"), field("category", "Категория"), money("price_kopecks", "Цена")),
 		table("consumable_categories", "Категория расходников", name),
+		table("machineries", "Спецтехника", name, agreement, field("number", "Номер"), field("condition", "Состояние"), field("location", "Местонахождение"), field("comment", "Комментарий")),
 		table("consumables", "Расходник", name, agreement, ref("category_id", "Категория", "consumable_categories"), field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
 
 		table("measurement_units", "Единица измерения", name),

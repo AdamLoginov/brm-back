@@ -79,9 +79,18 @@ func TestToolAssignmentAndInspection(t *testing.T) {
 	if edited.EmployeeCardID == nil || edited.InspectionDate != "" || edited.NextInspectionDate != "" {
 		t.Fatalf("edit: %+v", edited)
 	}
+	if edited.UsageStatus != "in_use" {
+		t.Fatal("expected default usage status", edited.UsageStatus)
+	}
+	stored := fmt.Sprintf(`{"agreement_id":%d,"name":"Дрель","status":"good","usage_status":"storage","location":" Склад 2 "}`, a.ID)
+	call(UpdateToolHandler, tool.ID, strings.Replace(stored, "storage", "unknown", 1), 400)
+	call(UpdateToolHandler, tool.ID, stored, 200)
 	call(UpdateToolHandler, tool.ID, fmt.Sprintf(`{"agreement_id":%d,"name":"Дрель","status":"new","employee_card_id":null}`, a.ID), 200)
 	var cleared models.Tool
 	db.First(&cleared, tool.ID)
+	if cleared.UsageStatus != "storage" || cleared.Location != "Склад 2" {
+		t.Fatalf("usage fields: %+v", cleared)
+	}
 	if cleared.EmployeeCardID != nil {
 		t.Fatal("manual detach failed")
 	}
