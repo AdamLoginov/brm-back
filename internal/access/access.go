@@ -70,7 +70,7 @@ type Section struct {
 
 var Sections = []Section{
 	{"work-plan", "План работ"}, {"work-orders", "Книга наряд-заданий"}, {"work-timesheet", "Табель по книге"}, {"work-positions", "Ведомости объёмов"},
-	{"warehouse", "Склад"}, {"documents", "Документы"}, {"contacts", "Контакты"}, {"timesheet", "Табель"},
+	{"warehouse", "Склад"}, {"documents", "Выполнение"}, {"contacts", "Контакты"}, {"files", "Документы договора"}, {"timesheet", "Табель"},
 	{"daily-allowance", "Суточные"}, {"accruals", "Начисления"}, {"advances", "Авансы"}, {"alimony", "Алименты"},
 	{"bonuses", "Премии"}, {"penalties", "Штрафы"}, {"debts", "Долги"}, {"expenses", "Расходы"},
 	{"orders", "Заказы"}, {"estimates", "Сметы"}, {"tools", "Инструменты"}, {"ppe", "СИЗ"}, {"consumables", "Расходники"}, {"payment", "Выплаты"},
@@ -145,7 +145,7 @@ func Migrate(db *gorm.DB) error {
 		}
 		keys := []string{"SELECT '' AS section"}
 		for _, s := range Sections {
-			if s.Key == "work-plan" {
+			if s.Key == "work-plan" || s.Key == "files" {
 				continue
 			} // Отдельный триггер совместим со старыми базами.
 			keys = append(keys, "SELECT '"+s.Key+"'")
@@ -161,6 +161,21 @@ func Migrate(db *gorm.DB) error {
 					return err
 				}
 			}
+		}
+		var filesMigration int64
+		if err := tx.Model(&Migration{}).Where("id=?", "agreement-files").Count(&filesMigration).Error; err != nil {
+			return err
+		}
+		if filesMigration == 0 {
+			if err := tx.Exec("INSERT OR IGNORE INTO access_grants(user_id,agreement_id,section) SELECT g.user_id,g.agreement_id,'files' FROM access_grants g JOIN access_policies p ON p.user_id=g.user_id WHERE g.section='' AND ((p.manage_users=1 AND p.manage_access=1) OR ?=0)", count).Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&Migration{ID: "agreement-files"}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec("CREATE TRIGGER IF NOT EXISTS brm_access_files AFTER INSERT ON agreements BEGIN INSERT OR IGNORE INTO access_grants(user_id,agreement_id,section) SELECT p.user_id,NEW.id,'files' FROM access_policies p JOIN users u ON u.id=p.user_id WHERE p.deny_new=0 AND u.deleted_at IS NULL; END").Error; err != nil {
+			return err
 		}
 		// Начальная настройка плана наследует права на книгу один раз.
 		var planMigration int64
@@ -245,7 +260,7 @@ type Snapshot map[uint]map[string]bool
 var groupSections = [][]string{
 	{"timesheet", "daily-allowance", "accruals", "advances", "alimony", "penalties", "expenses", "bonuses", "debts", "payment"},
 	{"work-plan", "work-orders", "work-timesheet", "work-positions", "warehouse", "documents"},
-	{"contacts"}, {"tools", "ppe", "consumables"}, {"orders"}, {"estimates"},
+	{"contacts", "files"}, {"tools", "ppe", "consumables"}, {"orders"}, {"estimates"},
 }
 
 func ValidDisabledGroups(mask uint) bool { return mask < 1<<len(groupSections) }

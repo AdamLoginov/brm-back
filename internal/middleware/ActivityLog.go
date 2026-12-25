@@ -8,6 +8,7 @@ import (
 	"project/internal/database"
 	"project/internal/models"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -48,6 +49,16 @@ func serveWithActivityLog(w http.ResponseWriter, r *http.Request, next http.Hand
 		return
 	}
 	result := &activityResponse{ResponseWriter: w}
+	if strings.Contains(r.Pattern, "/agreements/{id}/files/") {
+		var agreement models.Agreement
+		if database.DB.Select("name", "short_name").First(&agreement, accessID(r.PathValue("id"))).Error == nil {
+			title := strings.TrimSpace(agreement.ShortName)
+			if title == "" {
+				title = agreement.Name
+			}
+			object = activityRoutes[r.Pattern].object + " · " + title
+		}
+	}
 	if login == "" {
 		login = "Пользователь № " + strconv.FormatUint(uint64(userID), 10)
 	}

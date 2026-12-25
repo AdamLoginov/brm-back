@@ -9,6 +9,23 @@ import (
 
 func NewRouter() http.Handler {
 	mux := http.NewServeMux()
+	for _, pattern := range []string{
+		"GET /api/agreements/{id}/files",
+		"POST /api/agreements/{id}/files/upload",
+		"PATCH /api/agreements/{id}/files/{fileId}",
+		"POST /api/agreements/{id}/files/{fileId}/versions",
+		"POST /api/agreements/{id}/files/{fileId}/restore",
+		"GET /api/agreements/{id}/files/{fileId}/versions",
+		"GET /api/agreements/{id}/files/{fileId}/versions/{version}/download",
+		"POST /api/agreements/{id}/files/move",
+		"POST /api/agreements/{id}/files/delete",
+		"POST /api/agreements/{id}/files/zip",
+		"POST /api/agreements/{id}/files/categories",
+		"PUT /api/agreements/{id}/files/categories/{folderId}",
+		"DELETE /api/agreements/{id}/files/categories/{folderId}",
+	} {
+		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.AgreementArchive))
+	}
 	mux.HandleFunc("POST /api/word-preview", middleware.AuthMiddleware(handlers.WordPreview))
 	mux.HandleFunc("GET /api/company", middleware.AuthMiddleware(handlers.Company))
 	mux.HandleFunc("PUT /api/company", middleware.AuthMiddleware(handlers.Company))

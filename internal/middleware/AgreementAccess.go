@@ -138,6 +138,14 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 	journal := []access.Grant{}
 	defer func() {
 		ctx := access.WithJournal(r.Context(), journal)
+		// Общая категория может переместить документы нескольких договоров.
+		if strings.Contains(r.Pattern, "/files/categories") {
+			grants := []access.Grant{}
+			for _, id := range s.IDs("files") {
+				grants = append(grants, access.Grant{AgreementID: id, Section: "files"})
+			}
+			ctx = access.WithJournal(ctx, grants)
+		}
 		if r.URL.Path == "/api/payment-calendar" {
 			ctx = access.WithFinanceJournal(ctx)
 		}
@@ -360,6 +368,9 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 	// Известные JSON-ссылки проверяются и для старых API без договора в URL.
 	// Content-Type клиента не позволяет обойти JSON-проверку. Исключения — только реальные формы импорта.
 	formEndpoint := path == "emails/create" || strings.Contains(path, "/excel/") || strings.HasSuffix(path, "/estimates/create") || path == "materials/upload/excel" || strings.Contains(path, "/document/")
+	if section == "files" && (strings.HasSuffix(path, "/upload") || strings.HasSuffix(path, "/versions")) {
+		formEndpoint = true
+	}
 	inspectBody := section != "" || strings.HasPrefix(path, "agreements/") || strings.HasPrefix(path, "employeescard/")
 	if inspectBody && !formEndpoint && r.Method != "GET" && r.Method != "HEAD" && r.Body != nil {
 		raw, e := io.ReadAll(io.LimitReader(r.Body, 4<<20))
