@@ -67,7 +67,7 @@ func ppeResponse(w http.ResponseWriter, result any, err error) {
 }
 func ListPpe(w http.ResponseWriter, r *http.Request) {
 	rows := []models.Ppe{}
-	query := database.DB.Preload("EmployeeCard")
+	query := database.DB.Preload("EmployeeCard").Preload("PpeCategory")
 	if r.PathValue("id") != "" {
 		id, err := ppeID(r.PathValue("id"))
 		if err != nil {
@@ -83,6 +83,10 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name           string `json:"name"`
 		Size           string `json:"size"`
+		SizeID         *uint  `json:"size_id"`
+		CategoryID     *uint  `json:"category_id"`
+		Used           *bool  `json:"used"`
+		Quantity       *int64 `json:"quantity"`
 		Category       string `json:"category"`
 		Price          string `json:"price"`
 		AgreementID    uint   `json:"agreement_id"`
@@ -96,6 +100,10 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	input.Size = strings.Join(strings.Fields(input.Size), " ")
+	if input.Quantity != nil && (*input.Quantity < 1 || *input.Quantity > 9007199254740991) {
+		http.Error(w, "Количество должно быть целым числом больше нуля", 400)
+		return
+	}
 	price, err := ppePrice(input.Price)
 	if err != nil {
 		http.Error(w, "Цена должна быть неотрицательной суммой до копеек", 400)
@@ -108,7 +116,7 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 	switch input.Category {
 	case "summer", "winter", "demiseason":
 	default:
-		http.Error(w, "Выберите категорию: летняя, зимняя или демисезонная", 400)
+		http.Error(w, "Выберите сезон", 400)
 		return
 	}
 	var id uint
@@ -143,12 +151,74 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 				return errPpeDismissed
 			}
 		}
-		row.Name, row.Size, row.Category = input.Name, input.Size, input.Category
+		if input.CategoryID != nil {
+			if err := tx.First(&models.PpeCategory{}, *input.CategoryID).Error; err != nil {
+				return err
+			}
+		}
+		row.CategoryID = input.CategoryID
+		row.SizeID, row.Size = nil, ""
+		if input.SizeID != nil || input.Size != "" {
+			var size models.PpeSize
+			var sizeErr error
+			if input.SizeID != nil {
+				sizeErr = tx.First(&size, *input.SizeID).Error
+			} else {
+				size, sizeErr = models.FindOrCreatePpeSize(tx, input.Size)
+			}
+			if sizeErr != nil {
+				return sizeErr
+			}
+			row.SizeID, row.Size = &size.ID, size.Name
+		}
+		if input.Used != nil {
+			row.Used = *input.Used
+		}
+		if input.Quantity != nil {
+			row.Quantity = *input.Quantity
+		}
+		row.Name, row.Category = input.Name, input.Category
 		row.PriceKopecks, row.AgreementID, row.EmployeeCardID = price, input.AgreementID, input.EmployeeCardID
 		return tx.Omit("EmployeeCard").Save(&row).Error
 	})
 	ppeResponse(w, row, err)
 }
+func AssignPpe(w http.ResponseWriter, r *http.Request) {
+	id, err := ppeID(r.PathValue("id"))
+	var input struct {
+		EmployeeID uint `json:"employee_card_id"`
+	}
+	if err != nil || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || input.EmployeeID == 0 {
+		ppeResponse(w, nil, errPpeInput)
+		return
+	}
+	employeeProfileMutex.Lock()
+	defer employeeProfileMutex.Unlock()
+	conflict := errors.New("СИЗ уже закреплено или удалено. Обновите список")
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
+		var employee models.EmployeeCard
+		if err := tx.First(&employee, input.EmployeeID).Error; err != nil {
+			return err
+		}
+		if employee.Status {
+			return errPpeDismissed
+		}
+		res := tx.Model(&models.Ppe{}).Where("id = ? AND employee_card_id IS NULL", id).Update("employee_card_id", employee.ID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return conflict
+		}
+		return nil
+	})
+	if errors.Is(err, conflict) {
+		http.Error(w, err.Error(), 409)
+		return
+	}
+	ppeResponse(w, map[string]bool{"assigned": err == nil}, err)
+}
+
 func DeletePpe(w http.ResponseWriter, r *http.Request) {
 	id, err := ppeID(r.PathValue("id"))
 	if err != nil {

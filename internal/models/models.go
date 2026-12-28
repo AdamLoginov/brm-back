@@ -727,10 +727,17 @@ type ConsumableCategory struct {
 }
 
 // --------- новый код chat: одна запись СИЗ — одна вещь, цена в копейках
+type PpeCategory PpeSize
+
 type Ppe struct {
 	gorm.Model
 	Name           string        `json:"name"`
 	Size           string        `json:"size"`
+	SizeID         *uint         `json:"size_id" gorm:"index"`
+	CategoryID     *uint         `json:"category_id" gorm:"index"`
+	PpeCategory    *PpeCategory  `json:"ppe_category" gorm:"foreignKey:CategoryID"`
+	Used           bool          `json:"used" gorm:"not null;default:false"`
+	Quantity       int64         `json:"quantity" gorm:"not null;default:1"`
 	Category       string        `json:"category"`
 	PriceKopecks   int64         `json:"price_kopecks"`
 	AgreementID    uint          `gorm:"index" json:"agreement_id"`

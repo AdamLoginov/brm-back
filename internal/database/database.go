@@ -120,6 +120,9 @@ BEGIN SELECT RAISE(ABORT,'duplicate_timesheet_period'); END;`).Error; err != nil
 	if err := MigrateAgreementOffice(DB); err != nil {
 		panic(err)
 	}
+	if err := models.InitPpeSizes(DB); err != nil {
+		panic(err)
+	}
 	if err := models.InitWorkLabels(DB); err != nil {
 		panic(err)
 	}

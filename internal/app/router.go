@@ -292,9 +292,18 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/tools", middleware.AuthMiddleware(handlers.GetAgreementAllToolHandler)) // новый код chat: общий список МТР
 	// --------- новый код chat: общий и договорный учёт СИЗ
 	mux.HandleFunc("GET /api/ppe", middleware.AuthMiddleware(handlers.ListPpe))
+	mux.HandleFunc("GET /api/ppe-categories", middleware.AuthMiddleware(handlers.PpeCategories))
+	mux.HandleFunc("POST /api/ppe-categories", middleware.AuthMiddleware(handlers.PpeCategories))
+	mux.HandleFunc("PUT /api/ppe-categories/{id}", middleware.AuthMiddleware(handlers.PpeCategories))
+	mux.HandleFunc("DELETE /api/ppe-categories/{id}", middleware.AuthMiddleware(handlers.PpeCategories))
+	mux.HandleFunc("GET /api/ppe-sizes", middleware.AuthMiddleware(handlers.PpeSizes))
+	mux.HandleFunc("POST /api/ppe-sizes", middleware.AuthMiddleware(handlers.PpeSizes))
+	mux.HandleFunc("PUT /api/ppe-sizes/{id}", middleware.AuthMiddleware(handlers.PpeSizes))
+	mux.HandleFunc("DELETE /api/ppe-sizes/{id}", middleware.AuthMiddleware(handlers.PpeSizes))
 	mux.HandleFunc("GET /api/agreements/{id}/ppe", middleware.AuthMiddleware(handlers.ListPpe))
 	mux.HandleFunc("POST /api/ppe", middleware.AuthMiddleware(handlers.SavePpe))
 	mux.HandleFunc("PUT /api/ppe/{id}", middleware.AuthMiddleware(handlers.SavePpe))
+	mux.HandleFunc("PATCH /api/ppe/{id}/assign", middleware.AuthMiddleware(handlers.AssignPpe))
 	mux.HandleFunc("DELETE /api/ppe/{id}", middleware.AuthMiddleware(handlers.DeletePpe))
 	// --------- конец нового кода chat
 	// --------- новый код chat: расходники и общий справочник категорий
