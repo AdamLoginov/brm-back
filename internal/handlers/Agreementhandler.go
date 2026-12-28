@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause" // новый код chat
 	"log"
 	"net/http"
@@ -26,7 +27,10 @@ func GetAllAgreementHandler(w http.ResponseWriter, r *http.Request) {
 func GetDetailAgreementHandler(w http.ResponseWriter, r *http.Request) {
 	var idAgreement = r.PathValue("id")
 	var agreement models.Agreement
-	if err := database.DB.Preload("Expenses.EmployeeCard").Preload("Order.ManagerCard.Suplers").Preload("Tool").Preload("Estimate").First(&agreement, idAgreement).Error; err != nil {
+	if err := database.DB.Preload("Expenses.EmployeeCard").Preload("Order.ManagerCard.Suplers").
+		Preload("Order.Materials", func(tx *gorm.DB) *gorm.DB {
+			return tx.Select("order_id", "received", "delivery_date")
+		}).Preload("Tool").Preload("Estimate").First(&agreement, idAgreement).Error; err != nil {
 		http.Error(w, "ошибка в получении договора", http.StatusBadRequest)
 		return
 	}

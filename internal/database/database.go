@@ -114,6 +114,9 @@ AND EXISTS (SELECT 1 FROM time_sheet_months WHERE id<>OLD.id AND agreement_id=NE
 BEGIN SELECT RAISE(ABORT,'duplicate_timesheet_period'); END;`).Error; err != nil {
 		panic(err)
 	}
+	if err := migrateOrderExpenseIndex(DB); err != nil {
+		panic(err)
+	}
 	if err := MigrateAgreementOffice(DB); err != nil {
 		panic(err)
 	}

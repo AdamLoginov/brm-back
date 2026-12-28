@@ -416,6 +416,8 @@ type Suplers struct {
 	Name              string
 	Link              string              `json:"link"`
 	Marketplace       bool                `gorm:"not null;default:false" json:"marketplace"`
+	Phones            []string            `gorm:"serializer:json" json:"phones"`
+	Emails            []string            `gorm:"serializer:json" json:"emails"`
 	CategorySuppliers []CategorySuppliers `gorm:"many2many:supplier_categories;" json:"category_suppliers"`
 	ManagerCards      []ManagerCard       `gorm:"foreignKey:SupplierID" json:"manager_cards,omitempty"`
 }
@@ -462,6 +464,7 @@ type OrderMaterial struct {
 	DeliveryDate string `json:"delivery_date"`
 	Received     bool   `json:"received" gorm:"not null;default:false"`
 	MtrPosted    bool   `json:"mtr_posted" gorm:"not null;default:false"`
+	StockRefs    string `json:"-" gorm:"type:text"`
 	Materials  Materials `gorm:"foreignKey:MaterialID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
 	Quanity    float64   `json:"quantity"`
 	PriceOrder float64   `json:"price_order"`
@@ -483,6 +486,7 @@ type Order struct {
 	Materials     []OrderMaterial `gorm:"foreignKey:OrderID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
 	Status        bool            `gorm:"default:true" json:"status"`
 	IsPaid        bool            `gorm:"default:false" json:"is_paid"`
+	Cancelled     bool            `gorm:"not null;default:false" json:"cancelled"`
 	Dialog        Dialog          `gorm:"foreignKey:OrderID" json:"dialog"`
 	AttachmentID  uint            `json:"attachment_id"`
 	Comment       string          `json:"comment"`

@@ -85,7 +85,7 @@ func recordOrderPayment(db *gorm.DB, id, userID uint, input orderPayment) (time.
 		if cents, err := service.ExpenseKopecks(price); err != nil || cents != input.Cents || input.Cents <= 0 || input.Cents < known || (complete && input.Cents != known) {
 			return errPaymentAmount
 		}
-		update := tx.Model(&order).Where("is_paid = ?", false).Updates(map[string]any{"is_paid": true, "status": false})
+		update := tx.Model(&order).Where("is_paid = ? AND updated_at = ?", false, order.UpdatedAt).Updates(map[string]any{"is_paid": true, "status": false, "cancelled": false})
 		if update.Error != nil {
 			return update.Error
 		}

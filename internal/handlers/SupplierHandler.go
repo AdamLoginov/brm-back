@@ -6,10 +6,28 @@ import (
 	"gorm.io/gorm"
 	"log"
 	"net/http"
+	"net/mail"
 	"project/internal/database"
 	"project/internal/models"
+	"regexp"
 	"strings"
 )
+
+var supplierPhone = regexp.MustCompile(`^\+7\([0-9]{3}\)-[0-9]{3}-[0-9]{2}-[0-9]{2}$`)
+
+func validSupplierContacts(phones, emails []string) bool {
+	for _, phone := range phones {
+		if !supplierPhone.MatchString(phone) {
+			return false
+		}
+	}
+	for _, email := range emails {
+		if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
+			return false
+		}
+	}
+	return true
+}
 
 func GetAllSupler(w http.ResponseWriter, r *http.Request) {
 	var suplers []models.Suplers
@@ -51,6 +69,8 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 		Name       string `json:"name"`
 		Link       string `json:"link"`
 		Marketplace bool `json:"marketplace"`
+		Phones []string `json:"phones"`
+		Emails []string `json:"emails"`
 		CategoryId []uint `json:"category_id"`
 	}
 
@@ -62,6 +82,10 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 
 	if input.Marketplace {
 		input.CategoryId = nil
+		input.Phones, input.Emails = nil, nil
+	} else if !validSupplierContacts(input.Phones, input.Emails) {
+		http.Error(w, "Проверьте телефоны и адреса электронной почты", 400)
+		return
 	}
 	if err := database.ForRequest(r).Where("id IN ?", input.CategoryId).Find(&category).Error; err != nil {
 		log.Println("[ERROR] Ошибка при поиске категорий")
@@ -73,6 +97,8 @@ func CreateSupler(w http.ResponseWriter, r *http.Request) {
 		Name:              input.Name,
 		Link:              input.Link,
 		Marketplace:       input.Marketplace,
+		Phones:            input.Phones,
+		Emails:            input.Emails,
 		CategorySuppliers: category,
 	}).Error; err != nil {
 		log.Println("[ERROR] Ошибка при сохранении данных компании")
@@ -122,9 +148,15 @@ func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 		Name       string `json:"name"`
 		Link       string `json:"link"`
 		Marketplace *bool `json:"marketplace"`
+		Phones []string `json:"phones"`
+		Emails []string `json:"emails"`
 		Categories []uint `json:"category_id"`
 	}
 	if !workDecode(w, r, &input) {
+		return
+	}
+	if !validSupplierContacts(input.Phones, input.Emails) {
+		http.Error(w, "Проверьте телефоны и адреса электронной почты", 400)
 		return
 	}
 	if strings.TrimSpace(input.Name) == "" {
@@ -149,11 +181,16 @@ func UpdateSupplier(w http.ResponseWriter, r *http.Request) {
 				return gorm.ErrRecordNotFound
 			}
 		}
-		fields := map[string]any{"name": strings.TrimSpace(input.Name), "link": strings.TrimSpace(input.Link)}
-		if input.Marketplace != nil {
-			fields["marketplace"] = *input.Marketplace
+		fields := []string{"Name", "Link", "Marketplace"}
+		if !marketplace && input.Phones != nil {
+			fields = append(fields, "Phones")
 		}
-		if err := tx.Model(&company).Updates(fields).Error; err != nil {
+		if !marketplace && input.Emails != nil {
+			fields = append(fields, "Emails")
+		}
+		changes := models.Suplers{Name: strings.TrimSpace(input.Name), Link: strings.TrimSpace(input.Link),
+			Marketplace: marketplace, Phones: input.Phones, Emails: input.Emails}
+		if err := tx.Model(&company).Select(fields).Updates(&changes).Error; err != nil {
 			return err
 		}
 		if marketplace {

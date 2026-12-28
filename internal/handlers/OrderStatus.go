@@ -22,11 +22,12 @@ func changeOrderStatus(w http.ResponseWriter, r *http.Request, userID uint) {
 		Status    string    `json:"status"`
 		UpdatedAt time.Time `json:"updated_at"`
 		Received  []uint    `json:"received_ids"`
+		RemoveMTR []uint    `json:"remove_mtr_ids"`
 	}
 	remove := r.Method == http.MethodDelete
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil || id == 0 || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input) != nil ||
-		(!remove && input.Status != "missing" && input.Status != "waiting" && !(input.Status == "received" && input.Received != nil)) {
+		(!remove && input.Status != "missing" && input.Status != "waiting" && input.Status != "cancelled" && !(input.Status == "received" && input.Received != nil)) {
 		http.Error(w, "Проверьте параметры заказа", 400)
 		return
 	}
@@ -37,6 +38,13 @@ func changeOrderStatus(w http.ResponseWriter, r *http.Request, userID uint) {
 		}
 		if !order.UpdatedAt.Equal(input.UpdatedAt) {
 			return errPaymentChanged
+		}
+		var keep []uint
+		if !remove && input.Status == "received" {
+			keep = input.Received
+		}
+		if err := undoOrderStock(tx, order, keep, input.RemoveMTR); err != nil {
+			return err
 		}
 		if !remove && input.Status == "received" {
 			// Приёмка, оплата и приход МТР выполняются в одной транзакции.
@@ -85,9 +93,12 @@ func changeOrderStatus(w http.ResponseWriter, r *http.Request, userID uint) {
 		if err := tx.Model(&models.OrderMaterial{}).Where("order_id = ? AND received = ?", order.ID, true).Update("received", false).Error; err != nil {
 			return err
 		}
-		return tx.Model(&order).Updates(map[string]any{"is_paid": false, "status": input.Status == "missing"}).Error
+		cancelled := input.Status == "cancelled"
+		return tx.Model(&order).Updates(map[string]any{
+			"cancelled": cancelled, "is_paid": false, "status": input.Status == "missing" || (cancelled && order.Status),
+		}).Error
 	})
-	if errors.Is(err, errStockReceipt) || errors.Is(err, errPaymentEmployee) || errors.Is(err, errPaymentAmount) {
+	if errors.Is(err, errStockReceipt) || errors.Is(err, errPaymentEmployee) || errors.Is(err, errPaymentAmount) || errors.Is(err, errStockUndo) || errors.Is(err, errConfirmStock) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

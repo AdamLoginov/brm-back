@@ -75,6 +75,7 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	order.IsPaid = false
+	order.Cancelled = false
 	order.AttachmentID = 0
 	order.ID = 0
 	order.Agreement = models.Agreement{}
