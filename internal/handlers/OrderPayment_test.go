@@ -44,6 +44,26 @@ func TestOrderPaymentLifecycle(t *testing.T) {
 		if err := db.First(&o, o.ID).Error; err != nil {
 			t.Fatal(err)
 		}
+		if method == "PATCH" {
+			a, b := o.Materials[0].ID, o.Materials[1].ID
+			for _, ids := range [][]uint{{a}, {a, b}, {b, 999999}, {}} {
+				payload, _ := json.Marshal(map[string]any{"updated_at": o.UpdatedAt, "status": "received", "received_ids": ids})
+				req := httptest.NewRequest("PATCH", "/", bytes.NewReader(payload))
+				req.SetPathValue("id", "1")
+				rec := httptest.NewRecorder()
+				ChangeOrderStatus(rec, req)
+				want, count := 204, len(ids)
+				if len(ids) == 2 && ids[1] != b {
+					want = 409
+				}
+				var received, payments int64
+				db.Model(&models.OrderMaterial{}).Where("order_id = ? AND received = ?", o.ID, true).Count(&received)
+				db.Model(&models.Expenses{}).Where("order_id = ?", o.ID).Count(&payments)
+				if err := db.First(&o, o.ID).Error; err != nil || rec.Code != want || received != int64(count) || payments != 1 || !o.IsPaid {
+					t.Fatalf("receipt %v: %d %s, received %d, expenses %d", ids, rec.Code, rec.Body.String(), received, payments)
+				}
+			}
+		}
 		body, _ := json.Marshal(map[string]any{"updated_at": o.UpdatedAt, "status": "waiting"})
 		r := httptest.NewRequest(method, "/", bytes.NewReader(body))
 		r.SetPathValue("id", "1")

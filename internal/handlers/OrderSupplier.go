@@ -79,6 +79,7 @@ type supplierPurchase struct {
 type purchaseItem struct {
 	Name, Unit, DeliveryDate string
 	Quantity                 float64
+	Received                 bool
 }
 
 func supplierPurchases(r *http.Request, id uint) ([]supplierPurchase, error) {
@@ -99,7 +100,7 @@ func supplierPurchases(r *http.Request, id uint) ([]supplierPurchase, error) {
 		a := o.Agreement
 		p := supplierPurchase{ID: o.ID, CreatedAt: o.CreatedAt, Agreement: strings.TrimSpace(a.Number + " " + a.Name), DeliveryDate: o.DeliveryDate, Recipient: o.Recipient, Comment: o.Comment, Message: o.Message, IsPaid: o.IsPaid}
 		for _, m := range o.Materials {
-			i := purchaseItem{Quantity: m.Quanity, Name: m.ItemName, Unit: m.Unit, DeliveryDate: m.DeliveryDate}
+			i := purchaseItem{Quantity: m.Quanity, Name: m.ItemName, Unit: m.Unit, DeliveryDate: m.DeliveryDate, Received: m.Received}
 			if !o.Manual {
 				i.Name = m.Materials.Name
 				i.Unit = m.Materials.TypeUnit

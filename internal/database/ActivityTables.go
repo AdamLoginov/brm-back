@@ -144,6 +144,7 @@ func buildActivityTables() []ActivityTable {
 			flag("manual", "Ручной ввод"), field("supplier_name", "Поставщик"), field("delivery_date", "Дата доставки"), field("recipient", "Получатель"),
 			flag("is_paid", "Оплачен"), field("attachment_id", "Вложение №"), comment),
 		table("order_materials", "Товар заказа", order, ref("material_id", "Товар", "materials"),
+			flag("received", "Получено"),
 			field("item_name", "Наименование"), field("unit", "Ед. изм."), field("category", "Категория"), field("product_url", "Ссылка на товар"), field("delivery_date", "Дата доставки"),
 			field("quanity", "Количество"), field("price_order", "Цена заказа, ₽"), comment),
 		table("dialogs", "Переписка по заказу", order, manager, field("email_to", "Адрес получателя")),
@@ -233,8 +234,10 @@ func buildActivityTables() []ActivityTable {
 			field("inspection_date", "Дата проверки"), field("next_inspection_date", "Следующая проверка")),
 		table("ppes", "СИЗ", name, agreement, employee, field("size", "Размер"), field("category", "Категория"), money("price_kopecks", "Цена")),
 		table("consumable_categories", "Категория расходников", name),
+		table("mtr_material_categories", "Категория материалов МТР", name),
 		table("machineries", "Спецтехника", name, agreement, field("number", "Номер"), field("condition", "Состояние"), field("location", "Местонахождение"), field("comment", "Комментарий")),
 		table("consumables", "Расходник", name, agreement, ref("category_id", "Категория", "consumable_categories"), field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
+		table("mtr_materials", "Материал МТР", name, agreement, ref("category_id", "Категория", "mtr_material_categories"), field("added_date", "Дата добавления"), field("quantity", "Количество, шт.")),
 
 		table("measurement_units", "Единица измерения", name),
 		table("agreement_workshops", "Цех", agreement, name, field("statement_signers", "Подписанты ведомости"), formatted("act_signers", "Подписанты актов выполненных работ", "signatureList")), // новый код chat

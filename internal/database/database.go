@@ -91,6 +91,7 @@ func InitDB() {
 		&models.AgreementFileCategory{}, &models.AgreementFile{}, &models.AgreementFileVersion{},
 		&models.Machinery{},
 		&models.Consumable{}, &models.ConsumableCategory{}, // новый код chat: расходники МТР
+		&models.MtrMaterial{}, &models.MtrMaterialCategory{},
 		&models.TimeSheet{},
 		&models.TimeSheetMonth{},
 		&models.SalaryAccrual{},         // новый код chat: таблица начислений

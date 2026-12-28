@@ -36,7 +36,7 @@ func prepareManualOrder(w http.ResponseWriter, input models.Order) (models.Order
 			return order, false
 		}
 		switch item.Category {
-		case "Инструменты", "СИЗ", "Расходники", "Спецтехника":
+		case "Инструменты", "СИЗ", "Расходники", "Материалы", "Спецтехника", "Без категории":
 		default:
 			http.Error(w, "Выберите категорию МТР", 400)
 			return order, false

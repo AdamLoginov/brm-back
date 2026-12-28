@@ -257,6 +257,8 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 				if r.Method == "GET" && len(parts) == 3 && s.Any(a, "work-positions", "work-orders") {
 					section = ""
 				}
+			case "mtr-materials":
+				section = "consumables"
 			case "tools":
 				section = "tools"
 			}
@@ -335,6 +337,9 @@ func checkAgreementRequest(r *http.Request, s access.Snapshot) error {
 		case "ppe":
 			table = "ppes"
 			section = "ppe"
+		case "mtr-materials":
+			table = "mtr_materials"
+			section = "consumables"
 		case "consumables":
 			table = "consumables"
 			section = "consumables"

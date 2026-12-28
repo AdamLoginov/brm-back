@@ -17,9 +17,23 @@ import (
 	"unicode/utf8"
 )
 
+func stockTable(r *http.Request) string {
+	if strings.Contains(r.Pattern, "/mtr-material") {
+		return "mtr_materials"
+	}
+	return "consumables"
+}
+
+func stockCategoryTable(r *http.Request) string {
+	if stockTable(r) == "mtr_materials" {
+		return "mtr_material_categories"
+	}
+	return "consumable_categories"
+}
+
 var consumableMutex sync.Mutex
-var errConsumableInput = errors.New("Некорректные данные расходника")
-var errConsumableCategoryUsed = errors.New("Категория используется расходниками. Сначала измените их категорию")
+var errConsumableInput = errors.New("Некорректные данные записи")
+var errConsumableCategoryUsed = errors.New("Категория используется. Сначала измените категорию связанных записей")
 var errConsumableCategoryDuplicate = errors.New("Категория с таким названием уже существует")
 
 func consumableID(value string) (uint, error) {
@@ -49,7 +63,7 @@ func consumableResponse(w http.ResponseWriter, result any, err error) {
 			http.Error(w, err.Error(), 409)
 		default:
 			log.Println("[Consumable]", err)
-			http.Error(w, "Не удалось обработать расходники", 500)
+			http.Error(w, "Не удалось обработать записи", 500)
 		}
 		return
 	}
@@ -58,7 +72,7 @@ func consumableResponse(w http.ResponseWriter, result any, err error) {
 }
 func ListConsumables(w http.ResponseWriter, r *http.Request) {
 	rows := []models.Consumable{}
-	query := database.DB
+	query := database.DB.Table(stockTable(r))
 	if r.PathValue("id") != "" {
 		id, err := consumableID(r.PathValue("id"))
 		if err != nil {
@@ -106,7 +120,7 @@ func SaveConsumable(w http.ResponseWriter, r *http.Request) {
 	var row models.Consumable
 	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if id != 0 {
-			if err := tx.First(&row, id).Error; err != nil {
+			if err := tx.Table(stockTable(r)).First(&row, id).Error; err != nil {
 				return err
 			}
 		}
@@ -116,13 +130,13 @@ func SaveConsumable(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if input.CategoryID != nil {
-			if err := tx.First(&models.ConsumableCategory{}, *input.CategoryID).Error; err != nil {
+			if err := tx.Table(stockCategoryTable(r)).First(&models.ConsumableCategory{}, *input.CategoryID).Error; err != nil {
 				return err
 			}
 		}
 		row.Name, row.AddedDate, row.Quantity = input.Name, input.AddedDate, input.Quantity
 		row.AgreementID, row.CategoryID = input.AgreementID, input.CategoryID
-		return tx.Save(&row).Error
+		return tx.Table(stockTable(r)).Save(&row).Error
 	})
 	consumableResponse(w, row, err)
 }
@@ -134,7 +148,7 @@ func DeleteConsumable(w http.ResponseWriter, r *http.Request) {
 	}
 	consumableMutex.Lock()
 	defer consumableMutex.Unlock()
-	result := database.ForRequest(r).Delete(&models.Consumable{}, id)
+	result := database.ForRequest(r).Table(stockTable(r)).Delete(&models.Consumable{}, id)
 	err = result.Error
 	if err == nil && result.RowsAffected == 0 {
 		err = gorm.ErrRecordNotFound

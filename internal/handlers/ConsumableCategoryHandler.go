@@ -13,7 +13,7 @@ import (
 
 func ListConsumableCategories(w http.ResponseWriter, r *http.Request) {
 	rows := []models.ConsumableCategory{}
-	err := database.DB.Order("name_key").Find(&rows).Error
+	err := database.DB.Table(stockCategoryTable(r)).Order("name_key").Find(&rows).Error
 	consumableResponse(w, rows, err)
 }
 func SaveConsumableCategory(w http.ResponseWriter, r *http.Request) {
@@ -42,19 +42,19 @@ func SaveConsumableCategory(w http.ResponseWriter, r *http.Request) {
 	var row models.ConsumableCategory
 	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		if id != 0 {
-			if err := tx.First(&row, id).Error; err != nil {
+			if err := tx.Table(stockCategoryTable(r)).First(&row, id).Error; err != nil {
 				return err
 			}
 		}
 		row.Name, row.NameKey = input.Name, strings.ToLower(input.Name)
 		var count int64
-		if err := tx.Model(&models.ConsumableCategory{}).Where("name_key = ? AND id <> ?", row.NameKey, id).Count(&count).Error; err != nil {
+		if err := tx.Table(stockCategoryTable(r)).Model(&models.ConsumableCategory{}).Where("name_key = ? AND id <> ?", row.NameKey, id).Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
 			return errConsumableCategoryDuplicate
 		}
-		return tx.Save(&row).Error
+		return tx.Table(stockCategoryTable(r)).Save(&row).Error
 	})
 	if err != nil && (errors.Is(err, gorm.ErrDuplicatedKey) || strings.Contains(strings.ToLower(err.Error()), "unique constraint")) {
 		err = errConsumableCategoryDuplicate
@@ -71,17 +71,17 @@ func DeleteConsumableCategory(w http.ResponseWriter, r *http.Request) {
 	defer consumableMutex.Unlock()
 	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
 		var row models.ConsumableCategory
-		if err := tx.First(&row, id).Error; err != nil {
+		if err := tx.Table(stockCategoryTable(r)).First(&row, id).Error; err != nil {
 			return err
 		}
 		var count int64
-		if err := tx.Model(&models.Consumable{}).Where("category_id = ?", id).Count(&count).Error; err != nil {
+		if err := tx.Table(stockTable(r)).Model(&models.Consumable{}).Where("category_id = ?", id).Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
 			return errConsumableCategoryUsed
 		}
-		return tx.Delete(&row).Error
+		return tx.Table(stockCategoryTable(r)).Delete(&row).Error
 	})
 	consumableResponse(w, map[string]bool{"deleted": err == nil}, err)
 }

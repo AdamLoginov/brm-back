@@ -68,8 +68,13 @@ func writeAccessResponse(w http.ResponseWriter, r *http.Request, next http.Handl
 			} else if len(p) > 2 && p[1] == "orders" {
 				root = "orders"
 			}
+		case "mtr-materials":
+			root = "consumables"
 		case "tools", "ppe", "consumables", "materials", "emails", "dialogs", "estimates":
 			root = p[0]
+		}
+		if root == "mtr-materials" {
+			root = "consumables"
 		}
 		filterKind := root
 		if root == "work-orders" || (root == "warehouse" && !s.Allows(agreement, "warehouse")) {

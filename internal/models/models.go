@@ -460,6 +460,8 @@ type OrderMaterial struct {
 	Category   string    `json:"category"`
 	ProductURL   string `json:"product_url"`
 	DeliveryDate string `json:"delivery_date"`
+	Received     bool   `json:"received" gorm:"not null;default:false"`
+	MtrPosted    bool   `json:"mtr_posted" gorm:"not null;default:false"`
 	Materials  Materials `gorm:"foreignKey:MaterialID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
 	Quanity    float64   `json:"quantity"`
 	PriceOrder float64   `json:"price_order"`
@@ -742,6 +744,14 @@ type Machinery struct {
 	AgreementID *uint  `gorm:"index" json:"agreement_id"`
 	Location    string `json:"location"`
 	Comment     string `json:"comment"`
+}
+
+type MtrMaterial Consumable
+
+type MtrMaterialCategory struct {
+	gorm.Model
+	Name    string `json:"name"`
+	NameKey string `gorm:"uniqueIndex:idx_mtr_material_category_name,where:deleted_at IS NULL" json:"-"`
 }
 
 type Consumable struct {

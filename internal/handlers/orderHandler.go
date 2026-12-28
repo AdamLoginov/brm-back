@@ -88,6 +88,8 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		item.ItemName, item.Unit, item.Category, item.ProductURL = "", "", "", ""
 		order.Materials[i].ID = 0
+		order.Materials[i].Received = false
+		order.Materials[i].MtrPosted = false
 		order.Materials[i].OrderID = 0
 		order.Materials[i].Order = models.Order{}
 		order.Materials[i].Materials = models.Materials{}
