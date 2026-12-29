@@ -14,6 +14,28 @@ func GetAgreementOrderHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Ошибка в получении данных", http.StatusBadRequest)
 		return
 	}
+	var supplierIDs []uint
+	for _, order := range orders {
+		if order.SupplierID != nil {
+			supplierIDs = append(supplierIDs, *order.SupplierID)
+		}
+	}
+	if len(supplierIDs) > 0 {
+		var ids []uint
+		if err := database.DB.Model(&models.Suplers{}).Where("id IN ? AND marketplace = ?", supplierIDs, true).Pluck("id", &ids).Error; err != nil {
+			http.Error(w, "Не удалось проверить поставщиков", 500)
+			return
+		}
+		market := make(map[uint]bool)
+		for _, id := range ids {
+			market[id] = true
+		}
+		for i, order := range orders {
+			if order.SupplierID != nil {
+				orders[i].Marketplace = market[*order.SupplierID]
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(orders)
 }
@@ -91,6 +113,8 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 		item.ItemName, item.Unit, item.Category, item.ProductURL = "", "", "", ""
 		order.Materials[i].ID = 0
 		order.Materials[i].Received = false
+		order.Materials[i].ReceivedQty = 0
+		order.Materials[i].StockRefs = ""
 		order.Materials[i].MtrPosted = false
 		order.Materials[i].OrderID = 0
 		order.Materials[i].Order = models.Order{}

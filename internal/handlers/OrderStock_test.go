@@ -9,6 +9,68 @@ import (
 	"testing"
 )
 
+func TestOrderPartialMarketplace(t *testing.T) {
+	db := consumableTestDB(t)
+	if err := db.AutoMigrate(&models.Order{}, &models.OrderMaterial{}, &models.Suplers{}, &models.Tool{}); err != nil {
+		t.Fatal(err)
+	}
+	s := models.Suplers{Name: "Shop"}
+	if err := db.Create(&s).Error; err != nil {
+		t.Fatal(err)
+	}
+	o := models.Order{AgreementID: 8, SupplierID: &s.ID, IsPaid: true, Materials: []models.OrderMaterial{
+		{ItemName: "A", Category: "Инструменты", Quanity: 10},
+		{ItemName: "B", Category: "Без категории", Quanity: 1},
+	}}
+	if err := db.Create(&o).Error; err != nil {
+		t.Fatal(err)
+	}
+	id, other := o.Materials[0].ID, o.Materials[1].ID
+	check := func(status string, qty int, ids []uint, code int, want int64) {
+		t.Helper()
+		if err := db.First(&o, o.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		var amounts map[uint]int
+		if status == "batch" {
+			amounts = map[uint]int{id: qty, other: 1}
+		} else if status == "received" && qty > 0 {
+			amounts = map[uint]int{id: qty}
+		}
+		body, _ := json.Marshal(map[string]any{"updated_at": o.UpdatedAt, "status": status, "quantity": qty, "item_id": id, "amounts": amounts, "received_ids": ids, "keep_partial": len(ids) > 0, "remove_mtr_ids": []uint{id}})
+		r := httptest.NewRequest("PATCH", "/", bytes.NewReader(body))
+		r.SetPathValue("id", strconv.Itoa(int(o.ID)))
+		w := httptest.NewRecorder()
+		changeOrderStatus(w, r, 1)
+		var count int64
+		var item models.OrderMaterial
+		if w.Code != code || db.Model(&models.Tool{}).Count(&count).Error != nil || count != want ||
+			db.First(&item, id).Error != nil || item.ReceivedQty != float64(want) || item.Received != (want == 10) {
+			t.Fatalf("status %d %s, stock %d, received %v/%v", w.Code, w.Body.String(), count, item.ReceivedQty, item.Received)
+		}
+	}
+	check("partial", 5, nil, 422, 0)
+	check("batch", 5, nil, 422, 0)
+	if err := db.Model(&s).Update("marketplace", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("partial", 5, nil, 204, 5)
+	check("partial", 6, nil, 422, 5)
+	check("received", 0, []uint{other}, 204, 5)
+	check("partial", 3, nil, 204, 8)
+	check("received", 0, []uint{id, other}, 204, 10)
+	check("received", 0, []uint{}, 204, 0)
+	check("batch", 11, nil, 422, 0)
+	check("batch", 5, nil, 204, 5)
+	var second models.OrderMaterial
+	if db.First(&second, other).Error != nil || !second.Received || second.ReceivedQty != 1 {
+		t.Fatal("second position not received")
+	}
+	check("batch", 2, nil, 409, 5)
+	check("received", 2, []uint{other}, 204, 7)
+	check("received", 0, []uint{id, other}, 204, 10)
+}
+
 func TestOrderStock(t *testing.T) {
 	db := consumableTestDB(t)
 	if err := db.AutoMigrate(&models.Order{}, &models.OrderMaterial{}, &models.Tool{}, &models.Ppe{}, &models.Machinery{}, &models.MtrMaterial{}); err != nil {

@@ -464,6 +464,7 @@ type OrderMaterial struct {
 	ExpenseCategoryName string `json:"expense_category_name"`
 	ProductURL   string `json:"product_url"`
 	DeliveryDate string `json:"delivery_date"`
+	ReceivedQty  float64 `json:"received_qty" gorm:"not null;default:0"`
 	Received     bool   `json:"received" gorm:"not null;default:false"`
 	MtrPosted    bool   `json:"mtr_posted" gorm:"not null;default:false"`
 	StockRefs    string `json:"-" gorm:"type:text"`
@@ -479,6 +480,7 @@ type Order struct {
 	Agreement     Agreement       `grom:"foreignKey:AgreementID" json:"agreement"`
 	ManagerCardID *uint           `json:"manager_card_id"`
 	Manual        bool            `json:"manual"`
+	Marketplace   bool            `json:"marketplace" gorm:"-"`
 	SupplierID    *uint           `json:"supplier_id"`
 	SupplierName  string          `json:"supplier_name"`
 	DeliveryDate  string          `json:"delivery_date"`

@@ -95,6 +95,10 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 			if !input.Manual || request.Rows[i].Price == nil {
 				item.PriceOrder = prev.PriceOrder
 			}
+			if prev.ReceivedQty > 0 && !prev.Received && (prev.Quanity != item.Quanity || prev.Unit != item.Unit || prev.ItemName != item.ItemName || prev.Category != item.Category || prev.ExpenseCategoryID != item.ExpenseCategoryID || old.SupplierID == nil || input.SupplierID == nil || *old.SupplierID != *input.SupplierID) {
+				http.Error(w, "Перед изменением позиции отмените частичное получение", 409)
+				return
+			}
 			if (prev.Received || prev.MtrPosted) && (prev.ExpenseCategoryID != item.ExpenseCategoryID || prev.Category != item.Category) {
 				http.Error(w, "Перед сменой категории отмените получение этого товара", 409)
 				return
@@ -110,6 +114,10 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, m := range remaining {
+		if m.ReceivedQty > 0 && !m.Received {
+			http.Error(w, "Перед удалением позиции отмените частичное получение", 409)
+			return
+		}
 		if tx.Delete(&m).Error != nil {
 			http.Error(w, "Не удалось убрать позицию", 500)
 			return
