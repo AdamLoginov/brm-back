@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func prepareManualOrder(w http.ResponseWriter, input models.Order) (models.Order, bool) {
+func prepareManualOrder(w http.ResponseWriter, tx *gorm.DB, input models.Order) (models.Order, bool) {
 	order := models.Order{Manual: true, AgreementID: input.AgreementID, DeliveryDate: input.DeliveryDate, Recipient: strings.TrimSpace(input.Recipient), Comment: strings.TrimSpace(input.Comment), SupplierID: input.SupplierID}
 	if order.AgreementID == 0 || len(input.Materials) == 0 {
 		http.Error(w, "Укажите договор и товары", 400)
@@ -35,6 +35,11 @@ func prepareManualOrder(w http.ResponseWriter, input models.Order) (models.Order
 			http.Error(w, "Проверьте наименование, количество и единицу измерения", 400)
 			return order, false
 		}
+		item.ExpenseCategoryID = m.ExpenseCategoryID
+		if err := resolveItemCategory(tx, &item); err != nil {
+			http.Error(w, err.Error(), 400)
+			return order, false
+		}
 		switch item.Category {
 		case "Инструменты", "СИЗ", "Расходники", "Материалы", "Спецтехника", "Без категории":
 		default:
@@ -54,7 +59,7 @@ func prepareManualOrder(w http.ResponseWriter, input models.Order) (models.Order
 }
 
 func createManualOrder(w http.ResponseWriter, tx *gorm.DB, input models.Order) {
-	order, ok := prepareManualOrder(w, input)
+	order, ok := prepareManualOrder(w, tx, input)
 	if !ok {
 		return
 	}

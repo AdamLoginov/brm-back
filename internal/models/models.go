@@ -460,6 +460,8 @@ type OrderMaterial struct {
 	ItemName   string    `json:"item_name"`
 	Unit       string    `json:"unit"`
 	Category   string    `json:"category"`
+	ExpenseCategoryID   uint   `json:"expense_category_id"`
+	ExpenseCategoryName string `json:"expense_category_name"`
 	ProductURL   string `json:"product_url"`
 	DeliveryDate string `json:"delivery_date"`
 	Received     bool   `json:"received" gorm:"not null;default:false"`
@@ -680,6 +682,7 @@ type SalaryPenalty struct {
 
 // --------- новый код chat: общий справочник категорий расходов
 type ExpenseCategory struct {
+	MTRSections []string `gorm:"serializer:json;type:text" json:"mtr_sections"`
 	ID      uint   `gorm:"primaryKey" json:"ID"`
 	Name    string `gorm:"not null" json:"name"`
 	NameKey string `gorm:"not null;uniqueIndex" json:"-"`
@@ -689,7 +692,8 @@ type ExpenseCategory struct {
 
 type Expenses struct {
 	gorm.Model
-	OrderID        *uint            `gorm:"uniqueIndex:idx_active_order_expense,where:deleted_at IS NULL" json:"order_id,omitempty"`
+	OrderID        *uint            `gorm:"uniqueIndex:idx_order_expense_part,where:deleted_at IS NULL" json:"order_id,omitempty"`
+	OrderPart      uint             `gorm:"not null;default:0;uniqueIndex:idx_order_expense_part,where:deleted_at IS NULL" json:"-"`
 	CategoryID     *uint            `gorm:"index" json:"category_id"`                    // новый код chat: nil — без категории
 	Category       *ExpenseCategory `gorm:"constraint:OnDelete:SET NULL;" json:"-"`      // новый код chat
 	ExpenseDate    string           `gorm:"not null;default:''" json:"expense_date"`     // новый код chat: дата расхода отдельно от создания записи
@@ -735,6 +739,7 @@ type Ppe struct {
 	Size           string        `json:"size"`
 	SizeID         *uint         `json:"size_id" gorm:"index"`
 	CategoryID     *uint         `json:"category_id" gorm:"index"`
+	IssueDate      string        `json:"issue_date"`
 	PpeCategory    *PpeCategory  `json:"ppe_category" gorm:"foreignKey:CategoryID"`
 	Used           bool          `json:"used" gorm:"not null;default:false"`
 	Quantity       int64         `json:"quantity" gorm:"not null;default:1"`

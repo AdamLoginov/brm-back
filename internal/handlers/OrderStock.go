@@ -21,6 +21,9 @@ func postOrderStock(tx *gorm.DB, order models.Order, ids []uint) error {
 	}
 	date := time.Now().Format("2006-01-02")
 	for _, item := range items {
+		if err := resolveItemCategory(tx, &item); err != nil {
+			return fmt.Errorf("%w «%s». %v", errStockReceipt, item.ItemName, err)
+		}
 		if item.Category == "" || item.Category == "Без категории" {
 			continue
 		}

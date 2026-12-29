@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -91,6 +92,7 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 		Price          string `json:"price"`
 		AgreementID    uint   `json:"agreement_id"`
 		EmployeeCardID *uint  `json:"employee_card_id"`
+		IssueDate      *string `json:"issue_date"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
 	decoder.DisallowUnknownFields()
@@ -178,6 +180,16 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 			row.Quantity = *input.Quantity
 		}
 		row.Name, row.Category = input.Name, input.Category
+		if input.EmployeeCardID == nil {
+			row.IssueDate = ""
+		} else if input.IssueDate != nil && *input.IssueDate != "" {
+			if _, err := time.Parse(time.DateOnly, *input.IssueDate); err != nil {
+				return errPpeInput
+			}
+			row.IssueDate = *input.IssueDate
+		} else if row.EmployeeCardID == nil || *row.EmployeeCardID != *input.EmployeeCardID {
+			row.IssueDate = time.Now().Format(time.DateOnly)
+		}
 		row.PriceKopecks, row.AgreementID, row.EmployeeCardID = price, input.AgreementID, input.EmployeeCardID
 		return tx.Omit("EmployeeCard").Save(&row).Error
 	})
@@ -186,10 +198,18 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 func AssignPpe(w http.ResponseWriter, r *http.Request) {
 	id, err := ppeID(r.PathValue("id"))
 	var input struct {
-		EmployeeID uint `json:"employee_card_id"`
+		EmployeeID uint   `json:"employee_card_id"`
+		IssueDate  string `json:"issue_date"`
 	}
 	if err != nil || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || input.EmployeeID == 0 {
 		ppeResponse(w, nil, errPpeInput)
+		return
+	}
+	if input.IssueDate == "" {
+		input.IssueDate = time.Now().Format(time.DateOnly)
+	}
+	if _, err := time.Parse(time.DateOnly, input.IssueDate); err != nil {
+		http.Error(w, "Проверьте дату выдачи", 400)
 		return
 	}
 	employeeProfileMutex.Lock()
@@ -203,7 +223,7 @@ func AssignPpe(w http.ResponseWriter, r *http.Request) {
 		if employee.Status {
 			return errPpeDismissed
 		}
-		res := tx.Model(&models.Ppe{}).Where("id = ? AND employee_card_id IS NULL", id).Update("employee_card_id", employee.ID)
+		res := tx.Model(&models.Ppe{}).Where("id = ? AND employee_card_id IS NULL", id).Updates(map[string]any{"employee_card_id": employee.ID, "issue_date": input.IssueDate})
 		if res.Error != nil {
 			return res.Error
 		}

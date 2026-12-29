@@ -98,7 +98,7 @@ func changeOrderStatus(w http.ResponseWriter, r *http.Request, userID uint) {
 			"cancelled": cancelled, "is_paid": false, "status": input.Status == "missing" || (cancelled && order.Status),
 		}).Error
 	})
-	if errors.Is(err, errStockReceipt) || errors.Is(err, errPaymentEmployee) || errors.Is(err, errPaymentAmount) || errors.Is(err, errStockUndo) || errors.Is(err, errConfirmStock) {
+	if errors.Is(err, errSplitAmount) || errors.Is(err, errStockReceipt) || errors.Is(err, errPaymentEmployee) || errors.Is(err, errPaymentAmount) || errors.Is(err, errStockUndo) || errors.Is(err, errConfirmStock) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}

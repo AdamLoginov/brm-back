@@ -65,7 +65,7 @@ func TestPpeAssignment(t *testing.T) {
 		t.Fatal("setup failed")
 	}
 	for _, status := range []int{200, 409} {
-		body := fmt.Sprintf(`{"employee_card_id":%d}`, employee.ID)
+		body := fmt.Sprintf(`{"employee_card_id":%d,"issue_date":"2026-12-28"}`, employee.ID)
 		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
 		r.SetPathValue("id", fmt.Sprint(row.ID))
 		w := httptest.NewRecorder()
@@ -74,7 +74,7 @@ func TestPpeAssignment(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
-	if db.First(&row, row.ID).Error != nil || row.EmployeeCardID == nil || *row.EmployeeCardID != employee.ID || row.Quantity != 3 {
+	if db.First(&row, row.ID).Error != nil || row.EmployeeCardID == nil || *row.EmployeeCardID != employee.ID || row.Quantity != 3 || row.IssueDate != "2026-12-28" {
 		t.Fatal("assignment failed")
 	}
 }

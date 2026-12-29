@@ -87,6 +87,7 @@ func CreateOrderHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Выберите товар", http.StatusBadRequest)
 			return
 		}
+		item.ExpenseCategoryID, item.ExpenseCategoryName = 0, ""
 		item.ItemName, item.Unit, item.Category, item.ProductURL = "", "", "", ""
 		order.Materials[i].ID = 0
 		order.Materials[i].Received = false

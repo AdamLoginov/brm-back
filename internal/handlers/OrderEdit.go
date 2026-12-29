@@ -44,7 +44,7 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 	rows := input.Materials
 	if input.Manual {
 		var ok bool
-		input, ok = prepareManualOrder(w, input)
+		input, ok = prepareManualOrder(w, tx, input)
 		if !ok {
 			return
 		}
@@ -76,12 +76,14 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Не удалось обновить заказ", 500)
 		return
 	}
+	categoryChanged := false
 	remaining := map[uint]models.OrderMaterial{}
 	for _, m := range old.Materials {
 		remaining[m.ID] = m
 	}
 	for i, m := range input.Materials {
 		item := models.OrderMaterial{OrderID: old.ID, ItemName: m.ItemName, Unit: m.Unit, Category: m.Category, ProductURL: m.ProductURL, Quanity: m.Quanity, MaterialID: m.MaterialID}
+		item.ExpenseCategoryID, item.ExpenseCategoryName = m.ExpenseCategoryID, m.ExpenseCategoryName
 		item.PriceOrder, item.DeliveryDate = m.PriceOrder, m.DeliveryDate
 		if key := rows[i].ID; key != 0 {
 			prev, ok := remaining[key]
@@ -93,7 +95,12 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 			if !input.Manual || request.Rows[i].Price == nil {
 				item.PriceOrder = prev.PriceOrder
 			}
-			err = tx.Model(&prev).Select("ItemName", "Unit", "Category", "ProductURL", "Quanity", "PriceOrder", "DeliveryDate").Updates(item).Error
+			if (prev.Received || prev.MtrPosted) && (prev.ExpenseCategoryID != item.ExpenseCategoryID || prev.Category != item.Category) {
+				http.Error(w, "Перед сменой категории отмените получение этого товара", 409)
+				return
+			}
+			categoryChanged = categoryChanged || prev.ExpenseCategoryID != item.ExpenseCategoryID
+			err = tx.Model(&prev).Select("ItemName", "Unit", "Category", "ExpenseCategoryID", "ExpenseCategoryName", "ProductURL", "Quanity", "PriceOrder", "DeliveryDate").Updates(item).Error
 		} else {
 			err = tx.Omit("Order", "Materials").Create(&item).Error
 		}
@@ -105,6 +112,16 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 	for _, m := range remaining {
 		if tx.Delete(&m).Error != nil {
 			http.Error(w, "Не удалось убрать позицию", 500)
+			return
+		}
+	}
+	if old.IsPaid && categoryChanged {
+		if err := redistributePaidOrder(tx, old); err != nil {
+			message := "Не удалось перераспределить расходы. Проверьте цены и сумму оплаты заказа."
+			if err == errSplitAmount {
+				message = err.Error()
+			}
+			http.Error(w, message, 409)
 			return
 		}
 	}

@@ -27,7 +27,8 @@ func ListExpenseCategories(w http.ResponseWriter, r *http.Request) {
 
 func SaveExpenseCategory(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name string `json:"name"`
+		Name        string   `json:"name"`
+		MTRSections []string `json:"mtr_sections"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -56,12 +57,32 @@ func SaveExpenseCategory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.MTRSections != nil {
+		seen := make(map[string]bool)
+		category.MTRSections = []string{}
+		for _, section := range input.MTRSections {
+			switch section {
+			case "mtr", "mtr-ppe", "mtr-consumables", "mtr-materials", "mtr-machinery":
+				if !seen[section] {
+					category.MTRSections = append(category.MTRSections, section)
+					seen[section] = true
+				}
+			default:
+				http.Error(w, "Неизвестный раздел МТР", 400)
+				return
+			}
+		}
+	}
 	category.Name, category.NameKey = name, strings.ToLower(name)
 	var err error
 	if category.ID == 0 {
 		err = database.ForRequest(r).Create(&category).Error
 	} else {
-		result := database.ForRequest(r).Model(&models.ExpenseCategory{}).Where("id = ?", category.ID).Updates(map[string]interface{}{"name": category.Name, "name_key": category.NameKey})
+		fields := []string{"Name", "NameKey"}
+		if input.MTRSections != nil {
+			fields = append(fields, "MTRSections")
+		}
+		result := database.ForRequest(r).Model(&category).Select(fields).Updates(&category)
 		err = result.Error
 		if err == nil && result.RowsAffected == 0 {
 			http.Error(w, "Категория не найдена", 404)

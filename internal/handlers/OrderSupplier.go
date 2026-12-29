@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"gorm.io/gorm"
 	"net/http"
 	"project/internal/access"
@@ -110,7 +111,7 @@ func supplierPurchases(r *http.Request, id uint) ([]supplierPurchase, error) {
 		for _, m := range o.Materials {
 			i := purchaseItem{
 				ID: m.ID, Quantity: m.Quanity, Name: m.ItemName, Unit: m.Unit, DeliveryDate: m.DeliveryDate,
-				Received: m.Received, Price: m.PriceOrder, Category: m.Category, URL: m.ProductURL, Comment: m.Comment,
+				Received: m.Received, Price: m.PriceOrder, Category: cmp.Or(m.ExpenseCategoryName, m.Category), URL: m.ProductURL, Comment: m.Comment,
 			}
 			if !o.Manual {
 				i.Name = m.Materials.Name

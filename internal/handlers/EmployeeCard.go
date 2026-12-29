@@ -354,7 +354,7 @@ func PutAgreementEmployeeCard(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Model(&models.Tool{}).Where("employee_card_id = ?", employee.ID).Update("employee_card_id", nil).Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&models.Ppe{}).Where("employee_card_id = ?", employee.ID).Update("employee_card_id", nil).Error; err != nil { // новый код chat: СИЗ открепляется при переводе
+			if err := tx.Model(&models.Ppe{}).Where("employee_card_id = ?", employee.ID).Updates(map[string]any{"employee_card_id": nil, "issue_date": ""}).Error; err != nil { // новый код chat: СИЗ открепляется при переводе
 				return err
 			}
 		}

@@ -135,7 +135,7 @@ func saveEmployeeProfile(db *gorm.DB, employee *models.EmployeeCard, id string) 
 				if err := tx.Model(&models.Tool{}).Where("employee_card_id = ?", key).Update("employee_card_id", nil).Error; err != nil {
 					return err
 				}
-				if err := tx.Model(&models.Ppe{}).Where("employee_card_id = ?", key).Update("employee_card_id", nil).Error; err != nil { // новый код chat: снятие закрепления СИЗ
+				if err := tx.Model(&models.Ppe{}).Where("employee_card_id = ?", key).Updates(map[string]any{"employee_card_id": nil, "issue_date": ""}).Error; err != nil { // новый код chat: снятие закрепления СИЗ
 					return err
 				}
 			}

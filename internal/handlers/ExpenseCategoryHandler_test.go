@@ -36,7 +36,7 @@ func TestExpenseCategories(t *testing.T) {
 		}
 		return w.Code
 	}
-	if call("", `{"name":"  Проезд  "}`, false) != 200 {
+	if call("", `{"name":"  Проезд  ","mtr_sections":["mtr","mtr-ppe","mtr"]}`, false) != 200 {
 		t.Fatal("create failed")
 	}
 	if call("", `{"name":"ПРОЕЗД"}`, false) != 409 {
@@ -52,8 +52,20 @@ func TestExpenseCategories(t *testing.T) {
 		t.Fatal("rename failed")
 	}
 	db.First(&category, category.ID)
-	if category.Name != "Транспорт" {
+	if category.Name != "Транспорт" || len(category.MTRSections) != 2 {
 		t.Fatal("rename not stored")
+	}
+	if call(id, `{"name":"Транспорт","mtr_sections":["unknown"]}`, false) != 400 {
+		t.Fatal("invalid section accepted")
+	}
+	for _, sections := range []string{`["mtr-materials","mtr-machinery","mtr-consumables"]`, `[]`} {
+		if call(id, `{"name":"Транспорт","mtr_sections":`+sections+`}`, false) != 200 {
+			t.Fatal("section update failed")
+		}
+		var updated models.ExpenseCategory
+		if db.First(&updated, category.ID).Error != nil || len(updated.MTRSections) != strings.Count(sections, "mtr") {
+			t.Fatal("sections not stored")
+		}
 	}
 	rows := []models.Expenses{
 		{AgreementId: 1, Name: "First", Price: 100, CategoryID: &category.ID, IsReimbursed: true},
