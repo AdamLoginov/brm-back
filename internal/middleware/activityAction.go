@@ -161,6 +161,8 @@ var activityRoutes = map[string]struct{ action, object string }{
 	"PUT /api/tools/{id}":                                                      {"update", "Инструмент № {id}"},
 	"DELETE /api/tools/delete/{id}":                                            {"delete", "Инструмент № {id}"},
 	"POST /api/ppe":                                                            {"create", "Средство индивидуальной защиты"},
+	"PATCH /api/ppe/used":                                                      {"update", "Перевод СИЗ в Б/У"},
+	"PATCH /api/ppe/rename":                                                    {"update", "Изменение группы СИЗ"},
 	"PATCH /api/ppe/{id}/assign":                                               {"update", "Закрепление СИЗ № {id}"},
 	"PUT /api/ppe/{id}":                                                        {"update", "Средство индивидуальной защиты № {id}"},
 	"DELETE /api/ppe/{id}":                                                     {"delete", "Средство индивидуальной защиты № {id}"},

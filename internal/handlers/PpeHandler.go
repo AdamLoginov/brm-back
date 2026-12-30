@@ -195,6 +195,99 @@ func SavePpe(w http.ResponseWriter, r *http.Request) {
 	})
 	ppeResponse(w, row, err)
 }
+func MarkPpeUsed(w http.ResponseWriter, r *http.Request) {
+	var items []struct {
+		ID        uint      `json:"id"`
+		Quantity  int64     `json:"quantity"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	if json.NewDecoder(r.Body).Decode(&items) != nil || len(items) == 0 {
+		ppeResponse(w, nil, errPpeInput)
+		return
+	}
+	employeeProfileMutex.Lock()
+	defer employeeProfileMutex.Unlock()
+	conflict := errors.New("Данные СИЗ изменились. Обновите список и повторите выбор")
+	err := database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
+		seen := make(map[uint]bool)
+		for _, item := range items {
+			if item.ID == 0 || seen[item.ID] || item.Quantity < 1 {
+				return errPpeInput
+			}
+			seen[item.ID] = true
+			var row models.Ppe
+			if err := tx.First(&row, item.ID).Error; err != nil {
+				return err
+			}
+			if row.Used || !row.UpdatedAt.Equal(item.UpdatedAt) || item.Quantity > row.Quantity {
+				return conflict
+			}
+			if item.Quantity == row.Quantity {
+				if err := tx.Model(&row).Update("used", true).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			if err := tx.Model(&row).Update("quantity", row.Quantity-item.Quantity).Error; err != nil {
+				return err
+			}
+			row.Model, row.Quantity, row.Used = gorm.Model{}, item.Quantity, true
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, conflict) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	ppeResponse(w, err == nil, err)
+}
+
+func RenamePpe(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		IDs     []uint `json:"ids"`
+		OldName string `json:"old_name"`
+		Name    string `json:"name"`
+		Edit    *ppeGroupEdit `json:"edit"`
+	}
+	err := json.NewDecoder(r.Body).Decode(&input)
+	input.Name = strings.TrimSpace(input.Name)
+	if err != nil || len(input.IDs) == 0 || input.Name == "" || utf8.RuneCountInString(input.Name) > 500 {
+		ppeResponse(w, nil, errPpeInput)
+		return
+	}
+	employeeProfileMutex.Lock()
+	defer employeeProfileMutex.Unlock()
+	err = database.ForRequest(r).Transaction(func(tx *gorm.DB) error {
+		var rows []models.Ppe
+		if err := tx.Order("id DESC").Find(&rows, input.IDs).Error; err != nil {
+			return err
+		}
+		if len(rows) != len(input.IDs) {
+			return gorm.ErrRecordNotFound
+		}
+		first := rows[0]
+		for _, row := range rows {
+			if !strings.EqualFold(strings.TrimSpace(row.Name), strings.TrimSpace(input.OldName)) ||
+				row.Category != first.Category || !samePpeID(row.CategoryID, first.CategoryID) ||
+				!samePpeID(row.SizeID, first.SizeID) || (row.SizeID == nil && row.Size != first.Size) {
+				return errPpeInput
+			}
+		}
+		if input.Edit != nil {
+			return input.Edit.apply(tx, rows, input.IDs, input.Name)
+		}
+		return tx.Model(&models.Ppe{}).Where("id IN ?", input.IDs).Update("name", input.Name).Error
+	})
+	ppeResponse(w, input.Name, err)
+}
+
+func samePpeID(a, b *uint) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
+}
+
 func AssignPpe(w http.ResponseWriter, r *http.Request) {
 	id, err := ppeID(r.PathValue("id"))
 	var input struct {

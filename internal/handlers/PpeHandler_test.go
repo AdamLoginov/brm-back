@@ -15,6 +15,93 @@ import (
 	"testing"
 )
 
+func TestMarkPpeUsed(t *testing.T) {
+	db := consumableTestDB(t)
+	if err := db.AutoMigrate(&models.Ppe{}); err != nil {
+		t.Fatal(err)
+	}
+	person := models.EmployeeCard{Name: "Иван"}
+	db.Create(&person)
+	rows := []models.Ppe{{Name: "СИЗ"}, {Name: "СИЗ", Quantity: 4, EmployeeCardID: &person.ID, IssueDate: "2026-12-29"}}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range [][2]int{{5, 409}, {1, 200}, {1, 409}} {
+		body, _ := json.Marshal([]any{
+			map[string]any{"id": rows[0].ID, "quantity": 1, "updated_at": rows[0].UpdatedAt},
+			map[string]any{"id": rows[1].ID, "quantity": step[0], "updated_at": rows[1].UpdatedAt},
+		})
+		w := httptest.NewRecorder()
+		MarkPpeUsed(w, httptest.NewRequest("PATCH", "/", strings.NewReader(string(body))))
+		if w.Code != step[1] {
+			t.Fatal(step, w.Code, w.Body.String())
+		}
+	}
+	var saved []models.Ppe
+	db.Order("id").Find(&saved)
+	if len(saved) != 3 || !saved[0].Used || saved[1].Used || saved[1].Quantity != 3 || !saved[2].Used || saved[2].Quantity != 1 || saved[2].IssueDate != rows[1].IssueDate || !samePpeID(saved[2].EmployeeCardID, &person.ID) {
+		t.Fatal(saved)
+	}
+}
+
+func TestEditPpeGroup(t *testing.T) {
+	db := consumableTestDB(t)
+	if err := db.AutoMigrate(&models.Ppe{}, &models.Agreement{}); err != nil {
+		t.Fatal(err)
+	}
+	person := models.EmployeeCard{Name: "Иван"}
+	db.Create(&person)
+	agreement := models.Agreement{}
+	db.Create(&agreement)
+	rows := []models.Ppe{{Name: "СИЗ", Quantity: 4}, {Name: "СИЗ", EmployeeCardID: &person.ID, IssueDate: "2026-12-29"}}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range [][3]int{{4, 2, 200}, {4, 1, 400}, {2, 5, 200}, {5, 0, 200}} {
+		var ids []uint
+		db.Model(&models.Ppe{}).Pluck("id", &ids)
+		data, _ := json.Marshal(ids)
+		body := fmt.Sprintf(`{"ids":%s,"old_name":"СИЗ","name":"СИЗ","edit":{"previous_free":%d,"quantity":%d,"category":"winter","agreement_id":%d,"price":"12.50","used":true}}`, data, step[0], step[1], agreement.ID)
+		w := httptest.NewRecorder()
+		RenamePpe(w, httptest.NewRequest("PATCH", "/", strings.NewReader(body)))
+		if w.Code != step[2] {
+			t.Fatal(step, w.Code, w.Body.String())
+		}
+		var saved models.Ppe
+		var free int
+		db.Model(&models.Ppe{}).Where("employee_card_id IS NULL").Select("COALESCE(SUM(quantity),0)").Scan(&free)
+		if db.First(&saved, rows[1].ID).Error != nil || saved.IssueDate != rows[1].IssueDate || !samePpeID(saved.EmployeeCardID, &person.ID) || saved.Quantity != 1 || saved.Category != "winter" || !saved.Used || saved.PriceKopecks != 1250 || (step[2] == 200 && free != step[1]) {
+			t.Fatal(step, saved, free)
+		}
+	}
+}
+
+func TestRenamePpe(t *testing.T) {
+	db := consumableTestDB(t)
+	if err := db.AutoMigrate(&models.Ppe{}); err != nil {
+		t.Fatal(err)
+	}
+	person := models.EmployeeCard{Name: "Иван"}
+	db.Create(&person)
+	rows := []models.Ppe{{Name: "Костюм"}, {Name: "костюм", EmployeeCardID: &person.ID, IssueDate: "2026-12-29"}, {Name: "Костюм", Size: "XL"}}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{2, 1} {
+		body := fmt.Sprintf(`{"ids":[%d,%d],"old_name":"Костюм","name":"Зимний"}`, rows[0].ID, rows[i].ID)
+		w := httptest.NewRecorder()
+		RenamePpe(w, httptest.NewRequest("PATCH", "/", strings.NewReader(body)))
+		var saved []models.Ppe
+		db.Order("id").Find(&saved)
+		if i == 2 && (w.Code != 400 || saved[0].Name != "Костюм") {
+			t.Fatal("mixed group", w.Body.String())
+		}
+		if i == 1 && (w.Code != 200 || saved[0].Name != "Зимний" || saved[1].Name != "Зимний" || saved[2].Name != "Костюм" || !samePpeID(saved[1].EmployeeCardID, &person.ID) || saved[1].IssueDate != rows[1].IssueDate) {
+			t.Fatal("rename failed", w.Body.String())
+		}
+	}
+}
+
 func TestPpeCategories(t *testing.T) {
 	db := consumableTestDB(t)
 	if err := db.AutoMigrate(&models.Ppe{}, &models.PpeSize{}); err != nil {

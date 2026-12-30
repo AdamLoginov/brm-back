@@ -77,6 +77,10 @@ func NewRouter() http.Handler {
 	for _, pattern := range []string{"GET /api/agreements/{id}/work-orders/statement-documents", "POST /api/agreements/{id}/work-orders/statement-documents", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}", "DELETE /api/agreements/{id}/work-orders/statement-documents/{documentId}", "POST /api/agreements/{id}/work-orders/statement-documents/{documentId}/refresh", "GET /api/agreements/{id}/work-orders/statement-documents/{documentId}/excel"} {
 		mux.HandleFunc(pattern, middleware.AuthMiddleware(handlers.WorkStatementDocumentHandler))
 	}
+	mux.HandleFunc("GET /api/dashboard/layout", middleware.AuthMiddleware(handlers.BoardLayout))
+	mux.HandleFunc("PUT /api/dashboard/layout", middleware.AuthMiddleware(handlers.BoardLayout))
+	mux.HandleFunc("GET /api/dashboard/catalog", middleware.AuthMiddleware(handlers.BoardCatalog))
+	mux.HandleFunc("POST /api/dashboard/data", middleware.AuthMiddleware(handlers.BoardData))
 	mux.HandleFunc("GET /api/system/notifications", middleware.AuthMiddleware(handlers.SystemNotificationsHandler))
 	mux.HandleFunc("PUT /api/system/notifications", middleware.AuthMiddleware(handlers.SystemNotificationsHandler))
 	mux.HandleFunc("GET /api/activity-log", middleware.AuthMiddleware(handlers.ActivityLogHandler))                                                                           // новый код chat: журнал для вошедших пользователей
@@ -303,6 +307,8 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/agreements/{id}/ppe", middleware.AuthMiddleware(handlers.ListPpe))
 	mux.HandleFunc("POST /api/ppe", middleware.AuthMiddleware(handlers.SavePpe))
 	mux.HandleFunc("PUT /api/ppe/{id}", middleware.AuthMiddleware(handlers.SavePpe))
+	mux.HandleFunc("PATCH /api/ppe/used", middleware.AuthMiddleware(handlers.MarkPpeUsed))
+	mux.HandleFunc("PATCH /api/ppe/rename", middleware.AuthMiddleware(handlers.RenamePpe))
 	mux.HandleFunc("PATCH /api/ppe/{id}/assign", middleware.AuthMiddleware(handlers.AssignPpe))
 	mux.HandleFunc("DELETE /api/ppe/{id}", middleware.AuthMiddleware(handlers.DeletePpe))
 	// --------- конец нового кода chat
