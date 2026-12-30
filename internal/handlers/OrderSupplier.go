@@ -48,6 +48,11 @@ func resolveOrderSupplier(tx *gorm.DB, order *models.Order) error {
 }
 
 func setOrderDelivery(order *models.Order, marketplace bool) error {
+	if marketplace {
+		order.MarketplaceNumber = strings.TrimSpace(order.MarketplaceNumber)
+	} else {
+		order.MarketplaceNumber = ""
+	}
 	for i := range order.Materials {
 		item := &order.Materials[i]
 		if !marketplace {
@@ -70,6 +75,7 @@ func setOrderDelivery(order *models.Order, marketplace bool) error {
 }
 
 type supplierPurchase struct {
+	MarketplaceNumber                         string
 	ID                                        uint
 	CreatedAt                                 time.Time
 	Agreement                                 string
@@ -104,6 +110,7 @@ func supplierPurchases(r *http.Request, id uint) ([]supplierPurchase, error) {
 	for _, o := range rows {
 		a := o.Agreement
 		p := supplierPurchase{
+			MarketplaceNumber: o.MarketplaceNumber,
 			ID: o.ID, CreatedAt: o.CreatedAt, Agreement: strings.TrimSpace(a.Number + " " + a.Name),
 			DeliveryDate: o.DeliveryDate, Recipient: o.Recipient, Comment: o.Comment, Message: o.Message,
 			IsPaid: o.IsPaid, Status: o.Status, Manual: o.Manual, Cancelled: o.Cancelled, AgreementID: o.AgreementID, AttachmentID: o.AttachmentID,

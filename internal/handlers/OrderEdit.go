@@ -69,6 +69,7 @@ func EditOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changes := map[string]any{"manual": input.Manual, "supplier_id": input.SupplierID, "supplier_name": input.SupplierName, "delivery_date": input.DeliveryDate, "recipient": strings.TrimSpace(input.Recipient), "comment": input.Comment, "message": input.Message}
+	changes["marketplace_number"] = input.MarketplaceNumber
 	if old.ManagerCardID != nil && (input.SupplierID == nil || old.ManagerCard.SupplierID != *input.SupplierID) {
 		changes["manager_card_id"] = nil
 	}

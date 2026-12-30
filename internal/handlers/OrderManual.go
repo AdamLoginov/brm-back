@@ -16,6 +16,7 @@ func prepareManualOrder(w http.ResponseWriter, tx *gorm.DB, input models.Order) 
 		http.Error(w, "Укажите договор и товары", 400)
 		return order, false
 	}
+	order.MarketplaceNumber = input.MarketplaceNumber
 	if order.DeliveryDate != "" {
 		if _, err := time.Parse("2006-01-02", order.DeliveryDate); err != nil {
 			http.Error(w, "Проверьте дату доставки", 400)

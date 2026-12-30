@@ -485,6 +485,7 @@ type Order struct {
 	SupplierName  string          `json:"supplier_name"`
 	DeliveryDate  string          `json:"delivery_date"`
 	Recipient     string          `json:"recipient"`
+	MarketplaceNumber string `json:"marketplace_number"`
 	ManagerCard   ManagerCard     `gorm:"foreignKey:ManagerCardID" json:"manager_card"`
 	Message       string          `json:"message"`
 	Materials     []OrderMaterial `gorm:"foreignKey:OrderID; constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"materials"`
