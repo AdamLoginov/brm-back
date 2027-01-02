@@ -194,6 +194,17 @@ func TestWorkPositionExcelPeriods(t *testing.T) {
 	}
 	first := PositionExcelPeriod{"2028-02-01", "2028-02-02"}
 	second := PositionExcelPeriod{"2028-02-29", "2028-02-29"}
+	single, err := BuildWorkOrderPositionExcel(f.db, f.a.ID, f.book.ID, PositionExcelPeriod{"2028-02-02", "2028-02-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer single.Close()
+	selected, err := single.GetRows("Блок")
+	if err != nil || len(selected) != 3 || len(selected[2]) != 7 ||
+		strings.Join(selected[2][1:5], "|") != "Монтаж|м|5.00|24.00" ||
+		!strings.HasSuffix(selected[2][5], " — 2,250 м") || selected[2][6] != "02.02 с2-2,5; 10.02 с1-2,5" {
+		t.Fatal("Неверные данные за выбранный период", selected, err)
+	}
 	file, err := BuildWorkOrderPositionExcel(f.db, f.a.ID, f.book.ID, first, second)
 	if err != nil {
 		t.Fatal(err)

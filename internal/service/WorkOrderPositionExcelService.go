@@ -64,8 +64,8 @@ func validatePositionPeriods(periods []PositionExcelPeriod, book WorkBookDetail)
 	if len(periods) == 0 {
 		return nil
 	}
-	if len(periods) != 2 {
-		return fmt.Errorf("Укажите два периода")
+	if len(periods) > 2 {
+		return fmt.Errorf("Укажите не более двух периодов")
 	}
 	for i, p := range periods {
 		from, e1 := time.Parse(time.DateOnly, p.From)
@@ -74,7 +74,7 @@ func validatePositionPeriods(periods []PositionExcelPeriod, book WorkBookDetail)
 			return fmt.Errorf("Период %d должен находиться в месяце книги. Проверьте даты начала и окончания", i+1)
 		}
 	}
-	if periods[0].From <= periods[1].To && periods[1].From <= periods[0].To {
+	if len(periods) == 2 && periods[0].From <= periods[1].To && periods[1].From <= periods[0].To {
 		return fmt.Errorf("Периоды не должны пересекаться")
 	}
 	return nil
